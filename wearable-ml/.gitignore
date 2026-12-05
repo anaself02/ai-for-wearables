@@ -45,3 +45,10 @@ data-samples/
 takeout*/
 Takeout*/
 .env.*
+
+# --- Local run logs and audit notes (may contain personal counts and dates) ---
+overnight_log.txt
+overnight_summary.md
+status_check.md
+phase2_log.txt
+phase2_summary.md
