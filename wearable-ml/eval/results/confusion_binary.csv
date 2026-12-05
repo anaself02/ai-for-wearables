@@ -1,0 +1,17 @@
+task,model,true_class,pred_class,count,row_fraction,n_seeds,n_test_windows
+binary,threshold,non-stress,non-stress,2880,0.8078541374474053,5,1015
+binary,threshold,non-stress,stress,685,0.19214586255259467,5,1015
+binary,threshold,stress,non-stress,585,0.38741721854304634,5,1015
+binary,threshold,stress,stress,925,0.6125827814569537,5,1015
+binary,svm,non-stress,non-stress,2736,0.767461430575035,5,1015
+binary,svm,non-stress,stress,829,0.23253856942496492,5,1015
+binary,svm,stress,non-stress,371,0.2456953642384106,5,1015
+binary,svm,stress,stress,1139,0.7543046357615895,5,1015
+binary,rf,non-stress,non-stress,3039,0.8524544179523141,5,1015
+binary,rf,non-stress,stress,526,0.14754558204768584,5,1015
+binary,rf,stress,non-stress,519,0.3437086092715232,5,1015
+binary,rf,stress,stress,991,0.6562913907284769,5,1015
+binary,mlp,non-stress,non-stress,2801,0.7856942496493688,5,1015
+binary,mlp,non-stress,stress,764,0.21430575035063112,5,1015
+binary,mlp,stress,non-stress,319,0.21125827814569537,5,1015
+binary,mlp,stress,stress,1191,0.7887417218543047,5,1015
