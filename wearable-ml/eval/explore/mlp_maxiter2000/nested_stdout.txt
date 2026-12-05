@@ -1,0 +1,5 @@
+nested_binary_mlp_seed0 done in 541 s
+nested_binary_mlp_seed1 done in 439 s
+nested_binary_mlp_seed2 done in 484 s
+nested_binary_mlp_seed3 done in 455 s
+nested_binary_mlp_seed4 done in 396 s
