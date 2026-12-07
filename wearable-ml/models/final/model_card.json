@@ -1,0 +1,280 @@
+{
+ "amendment": "PRE_DECLARED.md Amendment 8",
+ "task": "binary: stress (1, WESAD label 2) vs non-stress (0, labels 1 and 3)",
+ "created_utc": "2026-12-05T20:00:39+00:00",
+ "training_table": {
+  "file": "eval/out/resolution/windows_R2.csv",
+  "sha256": "ececb1ed1c758f431bc8bd06ab65598bf3a3402faa34554568759d83b58c0908",
+  "resolution": "R2: beat series averaged into 3.0 s bins (Amendment 5)",
+  "n_windows": 1012,
+  "n_subjects": 15,
+  "windows_per_class": {
+   "non_stress": 710,
+   "stress": 302
+  },
+  "window_seconds": 60,
+  "step_seconds": 30
+ },
+ "features": [
+  "HR_mean",
+  "HR_std",
+  "HR_min",
+  "HR_max",
+  "HR_slope"
+ ],
+ "slope": "bpm per second: least-squares slope of the values against their timestamps in seconds (training: 3 s bin centres; personal data: reading timestamps)",
+ "training_distribution": {
+  "HR_mean": {
+   "min": 52.441220903485785,
+   "max": 130.96000234825772,
+   "mean": 75.33919924885008,
+   "std": 11.267563982309294
+  },
+  "HR_std": {
+   "min": 1.3086333600215896,
+   "max": 28.58277309200669,
+   "mean": 9.528253064597632,
+   "std": 4.6820989734006
+  },
+  "HR_min": {
+   "min": 40.0,
+   "max": 114.99465240641712,
+   "mean": 59.27687564035136,
+   "std": 9.901748148345362
+  },
+  "HR_max": {
+   "min": 55.98673300165837,
+   "max": 147.69230769230768,
+   "mean": 95.61185805974543,
+   "std": 15.003501772250491
+  },
+  "HR_slope": {
+   "min": -1.275952609275097,
+   "max": 1.7485145767109105,
+   "mean": 0.006968485525685594,
+   "std": 0.23906706687158163
+  }
+ },
+ "code_sha256": "d845dce144387577beb62c262e85e27ae9cc7cd9138f35213e238375992c7ff7",
+ "code_files": [
+  "eval/freeze_final.py",
+  "eval/models.py",
+  "eval/config.py",
+  "eval/resolution.py",
+  "eval/data.py"
+ ],
+ "versions": {
+  "scikit-learn": "1.5.2",
+  "numpy": "2.1.3",
+  "pandas": "2.2.3"
+ },
+ "models": {
+  "threshold": {
+   "file": "threshold.json",
+   "sha256": "5dbe6c01099cd347901e230b221f6fd18fcfb80ee33bfdce2d6b51141083285f",
+   "seed": 0,
+   "training_predictions_sha256": "24198c8359efabf448072bad5d877a965314589233da43f79966d164f749d7ce",
+   "score": "HR_mean - cut",
+   "cut": 78.0009238676895,
+   "rule": "Amendment 4 macro-F1 cut on HR_mean, ties to the lowest cut"
+  },
+  "svm": {
+   "file": "svm.joblib",
+   "sha256": "80db72fdb94dae95ff0759f5f72585022e2b55163342f3743b164211cb4b405a",
+   "seed": 0,
+   "training_predictions_sha256": "da9884abd276f8bc0720f91724ee5ec12a694ade0e971bdf5f3f60029cde96a1",
+   "score": "decision_function",
+   "hyperparameters": {
+    "clf__C": 10,
+    "clf__gamma": 0.1
+   },
+   "chosen_in": 36,
+   "outer_fits": 75,
+   "runner_up": {
+    "setting": {
+     "clf__C": 100,
+     "clf__gamma": 0.01
+    },
+    "count": 18
+   },
+   "fit_rules": {
+    "scaler": "StandardScaler fitted on the training rows",
+    "class_balance": "class_weight=balanced"
+   }
+  },
+  "rf": {
+   "file": "rf.joblib",
+   "sha256": "5b84f9db953abf880ae1d24276a598590330563b8b3d502259a343256c462174",
+   "seed": 0,
+   "training_predictions_sha256": "5bfe7290439e743a8c1e7e7ca6f828f2835e4c0224b374252b1ddaf3376dcc54",
+   "score": "predict_proba[:, 1]",
+   "hyperparameters": {
+    "clf__max_depth": 10,
+    "clf__min_samples_leaf": 1
+   },
+   "chosen_in": 30,
+   "outer_fits": 75,
+   "runner_up": {
+    "setting": {
+     "clf__max_depth": null,
+     "clf__min_samples_leaf": 5
+    },
+    "count": 20
+   },
+   "fit_rules": {
+    "scaler": "StandardScaler fitted on the training rows",
+    "class_balance": "class_weight=balanced"
+   },
+   "n_estimators": 300
+  },
+  "mlp": {
+   "file": "mlp.joblib",
+   "sha256": "0f09f36c62f8cb81a64edb91ef14cf78bbba7775cc49045f8ffaa10384b0a36e",
+   "seed": 0,
+   "training_predictions_sha256": "863e0cde8eddcdaa0d755505921e85d85ca144aef09a4b520778dc7908efaa1b",
+   "score": "predict_proba[:, 1]",
+   "hyperparameters": {
+    "clf__alpha": 0.01,
+    "clf__hidden_layer_sizes": [
+     32
+    ]
+   },
+   "chosen_in": 39,
+   "outer_fits": 75,
+   "runner_up": {
+    "setting": {
+     "clf__alpha": 0.0001,
+     "clf__hidden_layer_sizes": [
+      32
+     ]
+    },
+    "count": 36
+   },
+   "fit_rules": {
+    "scaler": "StandardScaler fitted on the training rows",
+    "class_balance": "random oversampling of the minority class inside fit"
+   },
+   "max_iter": 2000,
+   "n_iter": 941,
+   "converged": true,
+   "early_stopping": false
+  }
+ },
+ "wesad_evidence": {
+  "threshold": {
+   "pre_declared_R2_amendment5": {
+    "macro_f1": {
+     "mean": 0.6808835404896385,
+     "ci_low": 0.5899035215489525,
+     "ci_high": 0.7686904735327977,
+     "n_subjects": 15
+    },
+    "balanced_accuracy": {
+     "mean": 0.703245367484411,
+     "ci_low": 0.6359928887809974,
+     "ci_high": 0.7706659080952091,
+     "n_subjects": 15
+    },
+    "auroc": {
+     "mean": 0.7656481619449781,
+     "ci_low": 0.6641856516795188,
+     "ci_high": 0.8687652443179801,
+     "n_subjects": 15
+    }
+   }
+  },
+  "svm": {
+   "pre_declared_R2_amendment5": {
+    "macro_f1": {
+     "mean": 0.7493828171753455,
+     "ci_low": 0.6594962231907615,
+     "ci_high": 0.8317297260047433,
+     "n_subjects": 15
+    },
+    "balanced_accuracy": {
+     "mean": 0.7748787199180197,
+     "ci_low": 0.7007866454403872,
+     "ci_high": 0.8438186427524629,
+     "n_subjects": 15
+    },
+    "auroc": {
+     "mean": 0.8786725890701916,
+     "ci_low": 0.8070928780285298,
+     "ci_high": 0.9342498563295308,
+     "n_subjects": 15
+    }
+   }
+  },
+  "rf": {
+   "pre_declared_R2_amendment5": {
+    "macro_f1": {
+     "mean": 0.7237082909792752,
+     "ci_low": 0.6426295255515646,
+     "ci_high": 0.8040168305775444,
+     "n_subjects": 15
+    },
+    "balanced_accuracy": {
+     "mean": 0.74094509545014,
+     "ci_low": 0.6715307571256007,
+     "ci_high": 0.8123566034606056,
+     "n_subjects": 15
+    },
+    "auroc": {
+     "mean": 0.862928017602049,
+     "ci_low": 0.7914941500952376,
+     "ci_high": 0.9228129883521288,
+     "n_subjects": 15
+    }
+   }
+  },
+  "mlp": {
+   "pre_declared_R2_amendment5": {
+    "macro_f1": {
+     "mean": 0.7607433207951865,
+     "ci_low": 0.6686225928252875,
+     "ci_high": 0.8416419442830784,
+     "n_subjects": 15
+    },
+    "balanced_accuracy": {
+     "mean": 0.7844583242087502,
+     "ci_low": 0.7132414004414918,
+     "ci_high": 0.8502040838220261,
+     "n_subjects": 15
+    },
+    "auroc": {
+     "mean": 0.8921491184045061,
+     "ci_low": 0.823705724459509,
+     "ci_high": 0.9452211811107848,
+     "n_subjects": 15
+    }
+   },
+   "exploratory_R2_amendment7a_max_iter_2000": {
+    "macro_f1": {
+     "mean": 0.7747542560318945,
+     "ci_low": 0.697861914377837,
+     "ci_high": 0.8428956493019373,
+     "n_subjects": 15
+    },
+    "balanced_accuracy": {
+     "mean": 0.7945568571328606,
+     "ci_low": 0.7314511233571849,
+     "ci_high": 0.8524674446393112,
+     "n_subjects": 15
+    },
+    "auroc": {
+     "mean": 0.883762679350849,
+     "ci_low": 0.8139786630213307,
+     "ci_high": 0.9378437582867096,
+     "n_subjects": 15
+    }
+   },
+   "note": "The pre-declared R2 MLP used max_iter=300 and never converged; the deployed MLP uses max_iter=2000 (converged), whose R2 result is exploratory."
+  }
+ },
+ "personal_data_rules": {
+  "min_labelled_windows_per_class": 30,
+  "ood_flag_share": 0.25,
+  "min_scorable_windows_per_day": 60,
+  "never": "retrained, refitted, recalibrated or threshold-tuned on personal data"
+ }
+}

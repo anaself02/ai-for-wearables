@@ -1,0 +1,2 @@
+# Frozen model files are hashed byte for byte (model_card.json); never convert line endings.
+* -text
