@@ -1,0 +1,10 @@
+task,model,true_class,pred_class,count,row_fraction,n_seeds,n_test_windows
+three,svm,baseline,baseline,1535,0.5511669658886894,5,1015
+three,svm,baseline,stress,554,0.19892280071813284,5,1015
+three,svm,baseline,amusement,696,0.24991023339317775,5,1015
+three,svm,stress,baseline,277,0.18344370860927153,5,1015
+three,svm,stress,stress,1074,0.7112582781456953,5,1015
+three,svm,stress,amusement,159,0.10529801324503311,5,1015
+three,svm,amusement,baseline,478,0.6128205128205129,5,1015
+three,svm,amusement,stress,130,0.16666666666666666,5,1015
+three,svm,amusement,amusement,172,0.2205128205128205,5,1015

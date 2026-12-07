@@ -98,25 +98,20 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ---------------------------------------------------------------------------
-# The WESAD-trained arousal model
+# The frozen WESAD models (wearable-ml PRE_DECLARED.md Amendment 8)
 # ---------------------------------------------------------------------------
-# health/arousal.py runs a scikit-learn model that was trained in a SEPARATE
-# project, "wearable-ml". This app reads four files from it, read-only, and
-# never writes anything back:
+# Personal data are scored only with the four models frozen in a SEPARATE
+# project, "wearable-ml": models/final/ holds threshold.json, svm.joblib,
+# rf.joblib, mlp.joblib and model_card.json (hashes, hyperparameters and the
+# WESAD evidence). health/final_models.py reads them read-only and refuses to
+# score if any file's sha256 differs from the card. The Model page also reads
+# the WESAD result files under eval/results/ in that project, read-only.
 #
-#   models/svm_hr_only.joblib            the trained pipeline
-#   models/feature_config_hr_only.json   which features, in which order
-#   models/hr_training_distribution.json what the training data looked like
-#   models/model_card.json               scores and limitations, rendered by
-#                                        the "how this works" page
-#
-# The model is referenced in place rather than copied in here on purpose: one
-# copy means retraining cannot leave the dashboard silently serving a stale
-# model whose numbers no longer match that project's RESULTS.md.
-#
-# If the path does not exist the arousal card degrades to an explanation.
-# Nothing else in the dashboard depends on it.
+# The models are referenced in place rather than copied in here on purpose: one
+# copy means a refit cannot leave the dashboard silently serving stale models.
+# If the path does not exist, the scoring pages show an error instead of scores.
 WEARABLE_ML_DIR = env("WEARABLE_ML_DIR", str(BASE_DIR.parent / "wearable-ml"))
+FINAL_MODELS_DIR = env("FINAL_MODELS_DIR", str(Path(WEARABLE_ML_DIR) / "models" / "final"))
 
 LOGGING = {
     "version": 1,
@@ -172,3 +167,15 @@ import sys  # noqa: E402
 if "test" in sys.argv:
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+
+# ---------------------------------------------------------------------------
+# Deleting profiles and data (people/deletion.py)
+# ---------------------------------------------------------------------------
+# Every delete first copies the whole database here, as
+# db-pre-delete-<profile>-<timestamp>.sqlite3, next to the earlier manual backups
+# and outside the repository. A delete whose backup fails does not happen.
+PROFILE_BACKUP_DIR = BASE_DIR.parent / "backups"
+
+# One JSON line per delete: when, the account id (never an email), what, counts,
+# and the backup's path. The admin page shows the newest entries. Gitignored.
+AUDIT_LOG_PATH = BASE_DIR / "audit.log"

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Profiles - Health Dashboard administration{% endblock %}
+
+{% comment %}
+  Staff only (members/access.py answers 404 to anyone else under /admin). Lists
+  every profile side by side, never combined: a count of readings, not a reading.
+  Deleting starts from a link to a confirmation page; only that page's POST, with
+  the name typed back, deletes anything (people/deletion.py).
+{% endcomment %}
+
+{% block content %}
+  <p class="small"><a href="{% url 'admin:index' %}">&larr; Administration</a> &middot; <a href="{% url 'people:home' %}">Home</a></p>
+  <h1>Profiles</h1>
+  <p class="lede">Add a profile, or delete one with everything that belongs to it. Accounts are linked to profiles on the <a href="{% url 'admin:auth_user_changelist' %}">Users</a> page.</p>
+
+  <div class="table-scroll">
+    <table class="profile-table">
+      <thead>
+        <tr><th>Name</th><th>Slug</th><th>Device</th><th>Reader</th><th class="num">Readings</th><th>Linked account</th><th><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        {% for p in people %}
+          <tr>
+            <td><a href="{% url 'people:person' p.slug %}">{{ p.display_name }}</a></td>
+            <td><code>{{ p.slug }}</code></td>
+            <td>{{ p.device_label }}</td>
+            <td>{{ p.get_adapter_key_display }}</td>
+            <td class="num">{% if p.readings %}{{ p.readings|floatformat:"0g" }}{% else %}&mdash;{% endif %}</td>
+            <td>{% if p.owner %}{{ p.owner.email }}{% else %}<span class="muted">not linked</span>{% endif %}</td>
+            <td class="keep"><a class="button subtle" href="{% url 'profiles:delete' p.slug %}">Delete profile&hellip;</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted">No profiles.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <section class="stack-top" aria-labelledby="add-heading">
+    <h2 id="add-heading">Add a profile</h2>
+    <form method="post" class="profile-form" novalidate>
+      {% csrf_token %}
+      {% for error in form.non_field_errors %}<p class="field-error form-errors" role="alert">{{ error }}</p>{% endfor %}
+      {% for field in form %}
+        <div class="field field-{{ field.name }}">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.help_text %}<p class="field-help">{{ field.help_text }}</p>{% endif %}
+          {% for error in field.errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="form-submit"><button class="btn" type="submit">Add profile</button></div>
+    </form>
+  </section>
+
+  <section class="stack-top" aria-labelledby="audit-heading">
+    <h2 id="audit-heading">Recent deletions and uploads</h2>
+    <p class="muted small section-note">The newest {{ audit_shown }}, from the audit log <code>{{ audit_path }}</code>. Each delete was preceded by a backup of the whole database; uploads of sessions have none.</p>
+    {% if audit %}
+      <div class="table-scroll">
+        <table class="audit-table">
+          <thead>
+            <tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Profile</th><th class="num">Readings</th><th class="num">Days</th><th class="num">Sessions</th><th class="num">Imports</th><th>Backup</th></tr>
+          </thead>
+          <tbody>
+            {% for e in audit %}
+              <tr>
+                <td class="num">{{ e.when_text }}</td>
+                <td>{{ e.who }}</td>
+                <td>{{ e.action|capfirst }}{% if e.counts.skipped %} ({{ e.counts.skipped }} skipped){% endif %}{% if e.day %} <span class="num">{{ e.day }}</span>{% endif %}</td>
+                <td>{{ e.profile }}</td>
+                <td class="num">{{ e.counts.readings|floatformat:"0g" }}</td>
+                <td class="num">{{ e.counts.days }}</td>
+                <td class="num">{{ e.counts.sessions }}</td>
+                <td class="num">{{ e.counts.imports }}</td>
+                <td class="audit-backup" title="{{ e.backup }}"><code>{{ e.backup_name }}</code></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-msg">No deletions recorded.</p>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  /* The slug follows the name until it is edited by hand, as Django's slugify
+     would make it; the server fills an empty slug from the name with slugify. */
+  (function () {
+    var name = document.getElementById("id_display_name");
+    var slug = document.getElementById("id_slug");
+    if (!name || !slug) return;
+    var edited = slug.value !== "";
+    slug.addEventListener("input", function () { edited = slug.value !== ""; });
+    name.addEventListener("input", function () {
+      if (edited) return;
+      slug.value = name.value.normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
+        .toLowerCase().replace(/[^\w\s-]/g, "").replace(/[-\s]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
+    });
+  })();
+</script>
+{% endblock %}

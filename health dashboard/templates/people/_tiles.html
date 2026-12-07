@@ -1,0 +1,14 @@
+{% comment %}
+  A row of tiles: a small label, one big value, one grey line under it. Included
+  only inside a result block, in the branch that also prints its caveat.
+  `tiles` is built by health.day_summary (Days) or people.views_sessions (Sessions).
+{% endcomment %}
+<dl class="tiles">
+  {% for t in tiles %}
+    <div class="tile{% if t.caution %} caution{% endif %}">
+      <dt class="tile-label">{{ t.label }}</dt>
+      <dd class="tile-value{% if not t.number %} word{% endif %}">{{ t.value }}{% if t.unit %}<span class="unit">{{ t.unit }}</span>{% endif %}</dd>
+      <dd class="tile-note">{{ t.note }}</dd>
+    </div>
+  {% endfor %}
+</dl>

@@ -43,7 +43,7 @@ class PersonListTests(AdminCase):
         make_person("alpha", "Alpha", "Fitbit Air", [date(2026, 7, 15)], 77)
         make_user("owner@example.com", linked_to=Person.objects.get(slug="alpha"))
         html = self.client.get(reverse("admin:people_person_changelist")).content.decode()
-        for expected in ("Anas", "Fitbit Air", "Rahil", "EmotiBit", "awaiting data",
+        for expected in ("Anas", "Fitbit Air", "Rahil", "awaiting data",
                          "data loaded", "28,800" if False else "28800", "owner@example.com",
                          "not linked"):
             self.assertIn(expected, html, expected)

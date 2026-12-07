@@ -16,7 +16,7 @@ from django.test import SimpleTestCase, TestCase
 from people import ingest
 from people.models import HeartRateDay, Person, Recording
 from people.sources import SourceError, SourceFile, get_adapter
-from people.testing import hr_csv_bytes, utc_day_file
+from people.testing import hr_csv_bytes, make_emotibit_person, utc_day_file
 
 UTC = timezone.utc
 
@@ -168,9 +168,8 @@ class BadFileTests(TestCase):
 
 
 class EmotiBitTests(TestCase):
-    def test_rahils_upload_is_refused_up_front_and_nothing_is_stored(self):
-        rahil = Person.objects.get(slug="rahil")
-        plan = ingest.build_plan(rahil, source_files([date(2026, 7, 16)]))
+    def test_an_emotibit_upload_is_refused_up_front_and_nothing_is_stored(self):
+        plan = ingest.build_plan(make_emotibit_person(), source_files([date(2026, 7, 16)]))
         message = ("EmotiBit import is not available yet: it needs a sample export "
                    "from Rahil.")
         self.assertEqual(plan.report.fatal, message)
@@ -293,9 +292,20 @@ class CommandTests(TestCase):
         with self.assertRaises(CommandError):
             self.run_command("anas", "Z:/nope")
 
-    def test_rahil_cannot_be_loaded(self):
+    def test_an_emotibit_profile_cannot_be_loaded(self):
+        make_emotibit_person()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.folder(tmp, [date(2026, 7, 16)])
+            text = self.run_command("emoti", tmp)
+        self.assertIn("CANNOT LOAD", text)
+        self.assertEqual(HeartRateDay.objects.count(), 0)
+
+    def test_rahils_fitbit_files_load_through_the_same_path_as_anas(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.folder(tmp, [date(2026, 7, 16)])
             text = self.run_command("rahil", tmp)
-        self.assertIn("CANNOT LOAD", text)
-        self.assertEqual(HeartRateDay.objects.count(), 0)
+        self.assertNotIn("CANNOT LOAD", text)
+        rahil = Person.objects.get(slug="rahil")
+        self.assertEqual(rahil.adapter_key, Person.objects.get(slug="anas").adapter_key)
+        self.assertEqual(HeartRateDay.objects.filter(person=rahil).count(), 1)
+        self.assertEqual(HeartRateDay.objects.exclude(person=rahil).count(), 0)

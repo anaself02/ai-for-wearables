@@ -1,4 +1,4 @@
-"""Score one person's day of stored heart rate with the WESAD-trained model.
+"""Score one person's day of stored heart rate with the frozen WESAD models.
 
 This is the dashboard's action/feedback layer: it takes a model trained in a
 separate project and does something with its output, rather than drawing
@@ -6,16 +6,16 @@ another chart of the same numbers.
 
 MODEL TRAINED ON WESAD ONLY; UPLOADED DATA IS ONLY SCORED
 ---------------------------------------------------------
-Nothing in this module trains, fits, tunes or saves a model. It loads a
-pipeline that was fitted on the public WESAD dataset in the wearable-ml project
-and calls `predict` on a person's windows. A guard test runs this whole path
+Nothing in this module trains, fits, tunes or saves a model. It uses the four
+binary models frozen on the public WESAD dataset in the wearable-ml project
+(health.final_models) and calls `predict` on a person's windows. A guard test runs this whole path
 with every fit and save patched to raise.
 
 WHAT IT IS NOT
 --------------
-The model was trained on WESAD - fifteen people in a laboratory, where
-"stress" is a public-speaking test and "amusement" is a funny video clip. It
-has never seen ordinary daily life, it has no "none of these" class, and
+The models were trained on WESAD - fifteen people in a laboratory, where
+"stress" is a public-speaking test. They have never seen ordinary daily life,
+they only ever answer "stress-like" or "not", and
 there is no ground truth for anybody's real days. Every assessment this
 module produces therefore travels with its own caveat, and `Assessment` is
 built so that a prediction cannot be constructed without one.
@@ -28,30 +28,23 @@ spacing between that device's readings travel with the result, because a
 Fitbit's smoothed readings every ~2-3 s and an EmotiBit's are different
 measurements and the difference is a confound that must stay visible.
 
-HOW IT REACHES THE MODEL
-------------------------
-The trained pipeline lives in the wearable-ml project at
-``settings.WEARABLE_ML_DIR``. Four files are read, never written:
+HOW IT REACHES THE MODELS
+-------------------------
+Only the four frozen binary models of wearable-ml PRE_DECLARED.md Amendment 8
+(HR_mean threshold, SVM, random forest, MLP), loaded read-only and hash-checked
+by health.final_models from ``settings.FINAL_MODELS_DIR``. If any file differs
+from its model card, nothing is scored and the reason is shown instead.
 
-    models/svm_hr_only.joblib            the scikit-learn pipeline
-    models/feature_config_hr_only.json   feature names, in the fitted order
-    models/hr_training_distribution.json per-feature training statistics
-    models/model_card.json               scores and limitations
-
-Unpickling a scikit-learn pipeline needs scikit-learn importable in *this*
-process, which is why the requirements pin the same versions that project
-used. Those imports are kept inside the functions that need them: a missing or
-broken ML stack then degrades this one page instead of stopping the site.
+Unpickling needs scikit-learn importable in *this* process, which is why the
+requirements pin the version the card names. Those imports are kept inside the
+functions that need them: a missing or broken ML stack then degrades the
+scoring pages instead of stopping the site.
 """
 
-import json
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-
-from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -88,50 +81,23 @@ PARTIAL_NOTE = ("This day is PARTIAL: only {:.1f} hours hold readings (a complet
 WAKING_START_HOUR = 8
 WAKING_END_HOUR = 23
 
-# Display rules, fixed before the first run (wearable-ml/PRE_DECLARED.md).
-# A day is flagged OUT OF DISTRIBUTION when this share of its windows falls
-# outside the training range on any heart-rate feature. Predictions are flagged
-# DEGENERATE when one class takes this share of windows (the 3-class rule).
+# Display rules, fixed before the first run (wearable-ml/PRE_DECLARED.md,
+# Amendments 1 and 8). A day is flagged OUT OF DISTRIBUTION when this share of
+# its windows falls outside the WESAD training range on any heart-rate feature;
+# its scores are still shown, flagged as not interpretable.
 OOD_FLAG_SHARE = 0.25
-DOMINANT_CLASS_SHARE = 0.60
 
-WESAD_ONLY_NOTICE = "Model trained on WESAD only; uploaded data is only scored."
+WESAD_ONLY_NOTICE = "Models trained on WESAD only; uploaded data is only scored."
 
-MODEL_FILENAME = "svm_hr_only.joblib"
-FEATURE_CONFIG_FILENAME = "feature_config_hr_only.json"
-DISTRIBUTION_FILENAME = "hr_training_distribution.json"
-MODEL_CARD_FILENAME = "model_card.json"
+# The training table (R2, Amendment 5) holds one value per 3 s bin, so at most
+# 20 values per 60 s window.
+TRAINING_BIN_SECONDS = 3.0
 
-# The scikit-learn that wrote the pickle. A different version can quietly
-# migrate a pickle rather than refuse it, so a mismatch is surfaced instead
-# of trusted.
-EXPECTED_SKLEARN_VERSION = "1.5.2"
-
-# Plain-language wording for each class the model can emit. The raw class
-# names ("stress", "amusement") would overstate what a wrist heart rate can
-# support, so the page never shows them as the headline.
-CLASS_WORDING = {
-    1: ("Settled baseline signal",
-        "This day's heart-rate pattern most resembles the calm baseline "
-        "condition the model was trained on."),
-    2: ("Elevated arousal signal",
-        "This day's heart-rate pattern most resembles the stressed condition "
-        "the model was trained on. That is not the same as saying the person "
-        "was stressed."),
-    3: ("Light arousal signal",
-        "This day's heart-rate pattern most resembles the amusement condition "
-        "the model was trained on - raised, but not in the way the stress "
-        "condition was."),
-}
-
-# Shown instead of the amusement-like headline when the day is both out of
-# distribution and degenerate: the label would mean nothing, the caveats stay.
-NO_RESULT = ("No interpretable result for this day",
-             "The day is out of distribution and one class takes most windows, so "
-             "no condition is reported. The notes below say why.")
-
-# Class names for the notes only (the 3-class model's own labels).
-CLASS_NAMES = {1: "baseline", 2: "stress", 3: "amusement"}
+HEADLINE = "Windows that look like laboratory stress, per model"
+EXPLANATION = ("Four models trained on WESAD (fifteen people in a laboratory) each "
+               "say, for every window of this day, whether its heart-rate pattern "
+               "looks more like the stress condition than the calm or amusement "
+               "conditions. The share is not a measure of how stressed the person was.")
 
 # Every assessment is labelled low confidence. Nothing here has been
 # validated against real-world stress, so there is no honest basis on which
@@ -179,6 +145,11 @@ class Assessment:
     median_values_per_window: float = 0.0
     wesad_values_per_window: float = 0.0
     coverage: dict = field(default_factory=dict)
+    # For the timeline and the plain summary: each scored window's start (UTC
+    # epoch seconds), each model's 0/1 label per window, and the threshold cut.
+    window_starts: list = field(default_factory=list)
+    flags: dict = field(default_factory=dict)
+    threshold: float = 0.0
 
     @classmethod
     def unavailable(cls, day, reason):
@@ -186,20 +157,16 @@ class Assessment:
         return cls(day=str(day), available=False, reason=reason)
 
     @classmethod
-    def predicted(cls, day, dominant, shares, waking_shares, n_windows,
+    def predicted(cls, day, shares, waking_shares, n_windows,
                   n_waking_windows, mean_bpm, ood_rows, **context):
-        """A prediction, which cannot be built without its caveat evidence."""
+        """Per-model stress shares, which cannot be built without their caveat evidence."""
         if not ood_rows:
             raise ValueError(
                 "An assessment may not be created without its "
                 "out-of-distribution evidence.")
 
-        headline, explanation = CLASS_WORDING[dominant]
         worst = max(ood_rows, key=lambda row: row["share_outside"])
-        notes = notes_for(shares, worst["share_outside"])
-        if (dominant == 3 and worst["share_outside"] >= OOD_FLAG_SHARE
-                and shares[dominant] >= DOMINANT_CLASS_SHARE):
-            headline, explanation = NO_RESULT
+        notes = notes_for(worst["share_outside"])
         coverage = context.get("coverage") or {}
         if coverage.get("partial"):
             notes.insert(0, PARTIAL_NOTE.format(coverage["hours"], COMPLETE_DAY_HOURS))
@@ -207,8 +174,8 @@ class Assessment:
         return cls(
             day=str(day),
             available=True,
-            headline=headline,
-            explanation=explanation,
+            headline=HEADLINE,
+            explanation=EXPLANATION,
             confidence=CONFIDENCE,
             shares=shares,
             waking_shares=waking_shares,
@@ -223,158 +190,86 @@ class Assessment:
         )
 
     @property
+    def out_of_distribution(self):
+        return self.available and self.worst_ood_share >= OOD_FLAG_SHARE
+
+    @property
     def caveat(self):
         """The one-line caveat shown beside the headline. Never empty."""
         if not self.available:
             return ""
         return (
-            "Wrist heart rate only, from a model trained on laboratory stress "
+            "Wrist heart rate only, from models trained on laboratory stress "
             "- not a clinical or validated measure. {:.0%} of this day's "
-            "windows fall outside the range it was trained on ({})."
+            "windows fall outside the range they were trained on ({})."
         ).format(self.worst_ood_share, self.worst_ood_feature)
 
 
-def notes_for(shares, worst_ood_share):
-    """Plain-language notes shown with the label, from the pre-declared rules."""
-    notes = []
-    named = {CLASS_NAMES[label]: share for label, share in shares.items()}
-    top_name, top_share = max(named.items(), key=lambda kv: kv[1])
-    out_of_distribution = worst_ood_share >= OOD_FLAG_SHARE
-    degenerate = top_share >= DOMINANT_CLASS_SHARE
-
-    if out_of_distribution:
-        notes.append(
-            "This day is OUT OF DISTRIBUTION: at least {:.0%} of its windows "
-            "fall outside the WESAD training range on one heart-rate feature."
-            .format(OOD_FLAG_SHARE))
-    if degenerate:
-        notes.append(
-            "The predictions are DEGENERATE: one class ({}) takes {:.0%} of "
-            "windows.".format(top_name, top_share))
-        if top_name == "amusement":
-            notes.append(
-                "The model cannot separate amusement from baseline using "
-                "heart rate alone, and this day is out of distribution.")
-    if out_of_distribution or degenerate:
-        notes.append("The class shares are therefore NOT interpretable.")
-    return notes
+def notes_for(worst_ood_share):
+    """Plain-language notes shown with the shares (Amendment 8 OOD rule)."""
+    if worst_ood_share < OOD_FLAG_SHARE:
+        return []
+    return [
+        "This day is OUT OF DISTRIBUTION: at least {:.0%} of its windows fall "
+        "outside the WESAD training range on one heart-rate feature.".format(OOD_FLAG_SHARE),
+        "The shares are therefore NOT interpretable.",
+    ]
 
 
 # ---------------------------------------------------------------------------
-# Reaching the model files
+# The model card
 # ---------------------------------------------------------------------------
-
-def models_dir():
-    """The wearable-ml models directory, from settings."""
-    return os.path.join(settings.WEARABLE_ML_DIR, "models")
-
-
-def _read_json(filename):
-    path = os.path.join(models_dir(), filename)
-    if not os.path.exists(path):
-        raise ArousalUnavailable(
-            "The model file {} was not found. Expected it under {}."
-            .format(filename, models_dir()))
-    # encoding is explicit: without it Windows reads these as cp1252.
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
 
 def load_model_card():
-    """The model's own description of itself, for the methodology page.
+    """The frozen models' card, for the Model page; None if it cannot be read.
 
-    Returns None rather than raising: the page should still render and say
-    the card is missing.
+    The page should still render and say the card is missing.
     """
+    from . import final_models
+
     try:
-        return _read_json(MODEL_CARD_FILENAME)
-    except (ArousalUnavailable, ValueError) as exc:
+        return final_models.read_card()
+    except final_models.FinalModelsUnavailable as exc:
         logger.warning("Model card unavailable: %s", exc)
         return None
-
-
-def load_artifacts():
-    """Load the pipeline, its feature order and the training distribution.
-
-    Raises ArousalUnavailable with a readable message for every failure the
-    caller can do something about - a missing project, a missing model, an
-    ML stack that is not installed, or a scikit-learn that did not write
-    this pickle.
-    """
-    model_path = os.path.join(models_dir(), MODEL_FILENAME)
-    if not os.path.exists(model_path):
-        raise ArousalUnavailable(
-            "No trained model at {}. Train one in the wearable-ml project, "
-            "or point WEARABLE_ML_DIR at it.".format(model_path))
-
-    feature_config = _read_json(FEATURE_CONFIG_FILENAME)
-    distribution = _read_json(DISTRIBUTION_FILENAME)
-
-    # Imported here, not at module scope, so that an ML stack which is
-    # missing or broken costs this one page and not the whole site.
-    try:
-        import joblib
-        import sklearn
-    except ImportError as exc:
-        raise ArousalUnavailable(
-            "scikit-learn is not installed in this environment, so the "
-            "trained model cannot be loaded ({}). Install the pinned "
-            "versions from requirements.txt.".format(exc))
-
-    if sklearn.__version__ != EXPECTED_SKLEARN_VERSION:
-        # Loading anyway risks a silently migrated pickle whose predictions
-        # no longer match the ones the model was validated on.
-        raise ArousalUnavailable(
-            "This model was saved by scikit-learn {}, but {} is installed. "
-            "Refusing to load it rather than trust a migrated model."
-            .format(EXPECTED_SKLEARN_VERSION, sklearn.__version__))
-
-    try:
-        model = joblib.load(model_path)
-    except Exception as exc:  # a corrupt or incompatible pickle
-        raise ArousalUnavailable(
-            "The trained model could not be loaded: {}".format(exc))
-
-    return model, feature_config["feature_names_in_order"], distribution
 
 
 # ---------------------------------------------------------------------------
 # Features
 # ---------------------------------------------------------------------------
 
-def basic_features(values):
+def basic_features(values, times):
     """The five engineered features: mean, std, min, max and slope.
 
-    SOURCE OF TRUTH: this is a deliberate reimplementation of
-    ``basic_features`` in wearable-ml/scripts/features.py, which is what
-    built the training table. Any change there must be mirrored here, and
-    test_arousal.py pins the two together with fixed input/output values so
-    a drift fails a test rather than silently changing predictions.
+    SOURCE OF TRUTH: ``per_second_features`` in wearable-ml/eval/resolution.py,
+    which built the R2 table the frozen models were fitted on (Amendments 5 and
+    8). test_arousal.py pins the two together with golden values from that
+    function, so a drift fails a test rather than silently changing predictions.
 
-    It is reimplemented rather than imported for two reasons. Only these five
-    statistics are needed here - the training module also contains BVP peak
-    detection, which cannot run on this data because a consumer wearable
-    reports a heart rate directly and never exposes the raw pulse waveform.
-    And importing it would mean putting that project's scripts directory on
-    sys.path, where the top-level module names are ``features`` and
-    ``project_config``; the same kind of name collision has already bitten
-    this pair of projects once.
+    ``slope`` is bpm PER SECOND: the least-squares slope of the values against
+    their timestamps in seconds (WESAD: 3 s bin centres; here: the reading
+    times). Until Amendment 8 this was fitted against the reading index, a
+    change per reading - a unit bug, since a reading is neither a beat nor a
+    fixed time step. ``std`` is the population standard deviation (ddof=0).
+    Readings are not re-binned into 3 s bins: with a median gap of about 2 s
+    that changes the features by well under 0.1 bpm (Amendment 8).
 
-    ``slope`` is the least-squares gradient over the reading index, matching
-    ``basic_features(..., fs=1.0)`` in training - a change per reading, not
-    per second.
+    It is reimplemented rather than imported so this site never puts that
+    project's modules on sys.path.
     """
     import numpy as np
 
     values = np.asarray(values, dtype=float).ravel()
+    times = np.asarray(times, dtype=float).ravel()
     if len(values) == 0:
         raise ValueError("basic_features needs at least one value")
+    if len(times) != len(values):
+        raise ValueError("basic_features needs one timestamp per value")
 
     if len(values) < 2:
         slope = 0.0
     else:
-        index = np.arange(len(values), dtype=float)
-        slope = float(np.polyfit(index, values, 1)[0])
+        slope = float(np.polyfit(times, values, 1)[0])
 
     return {
         "mean": float(np.mean(values)),
@@ -417,7 +312,8 @@ def window_features(epochs, bpm, starts):
     """The one windowing and feature step shared by every page that scores.
 
     For each start, the readings in [start, start + 60 s); a window with fewer
-    than MIN_SAMPLES_PER_WINDOW readings is dropped. Returns (feature dicts
+    than MIN_SAMPLES_PER_WINDOW readings is dropped. HR_slope is fitted against
+    the reading times in seconds from the window start. Returns (feature dicts
     named HR_mean ... HR_slope, kept starts, readings per kept window).
     """
     import numpy as np
@@ -429,7 +325,7 @@ def window_features(epochs, bpm, starts):
     for start, first, last in zip(starts, lo, hi):
         if last - first < MIN_SAMPLES_PER_WINDOW:
             continue
-        stats = basic_features(bpm[first:last])
+        stats = basic_features(bpm[first:last], epochs[first:last] - start)
         rows.append({"HR_" + name: value for name, value in stats.items()})
         kept.append(int(start))
         sizes.append(int(last - first))
@@ -474,7 +370,7 @@ def build_windows(epochs, bpm, day, tz_name, feature_names):
     Windows are anchored to local midnight and step every 30 s, so a window's
     start is a real clock time and can be reported as "this afternoon".
 
-    Returns (feature dicts, waking flags, readings per window). Raises
+    Returns (feature dicts, waking flags, readings per window, window starts). Raises
     ArousalUnavailable if the day holds too little data to window at all.
     """
     if len(epochs) == 0:
@@ -498,7 +394,7 @@ def build_windows(epochs, bpm, day, tz_name, feature_names):
             "The model expects features this code does not compute: {}."
             .format(", ".join(missing)))
 
-    return rows, waking, sizes
+    return rows, waking, sizes, kept
 
 
 # ---------------------------------------------------------------------------
@@ -508,20 +404,20 @@ def build_windows(epochs, bpm, day, tz_name, feature_names):
 def out_of_distribution(rows, feature_names, distribution):
     """Measure how far this day's features sit outside the training data.
 
-    Same two measures the wearable-ml demo uses, against the same training
-    statistics file:
+    Same two measures the wearable-ml demo uses:
 
       share_outside - the fraction of the day's windows whose value falls
-                      outside the min-max range seen in training. Blunt, but
+                      outside the min-max range seen in training (the R2
+                      table, from the model card). Blunt, but
                       it needs no assumption about the shape of either
                       distribution.
       median_shift  - how far the day's median sits from the training mean,
                       counted in training standard deviations.
 
-    This matters more than it would for most models. The classifier is an
-    RBF-kernel SVM, which judges by distance in feature space: inputs outside
-    the region it was fitted on do not degrade gracefully, they land wherever
-    happens to be nearest.
+    This matters more than it would for most models. The SVM and the MLP judge
+    by position in feature space and the forest by cut points learned on WESAD:
+    inputs outside the region they were fitted on do not degrade gracefully,
+    they land wherever happens to be nearest.
     """
     import numpy as np
 
@@ -553,33 +449,55 @@ def out_of_distribution(rows, feature_names, distribution):
 # Putting it together
 # ---------------------------------------------------------------------------
 
-def _shares(predictions):
-    """Fraction of windows predicted as each class."""
-    total = len(predictions)
-    if total == 0:
-        return {}
-    return {
-        int(label): float(sum(1 for p in predictions if int(p) == label)) / total
-        for label in CLASS_WORDING
-    }
+def _stress_share(labels):
+    """Fraction of windows predicted stress (1); None for no windows."""
+    return (float(sum(labels)) / len(labels)) if labels else None
 
 
 def assess(person, day):
-    """Score one local day of one person's stored heart rate.
+    """Score one local day of one person's stored heart rate with the frozen models.
 
     `person` must be a Person: the readings are read through the repository,
-    which refuses anything else. Never raises for an expected problem: a
-    missing model, an ML stack that is not installed, or a day with too little
-    data all come back as an unavailable Assessment carrying a readable reason.
+    which refuses anything else. Never raises for an expected problem: missing
+    or altered model files, an ML stack that is not installed, or a day with too
+    little data all come back as an unavailable Assessment carrying a readable
+    reason.
     """
-    from people import repository
+    from people import derived, repository
+
+    from . import final_models
 
     repository.require_person(person)
     try:
-        model, feature_names, distribution = load_artifacts()
+        final = final_models.load()
+    except final_models.FinalModelsUnavailable as exc:
+        return Assessment.unavailable(day, str(exc))
+    except Exception as exc:  # anything unforeseen: degrade, do not 500
+        logger.exception("Arousal assessment failed for %s", day)
+        return Assessment.unavailable(
+            day, "The assessment could not be computed: {}".format(exc))
+
+    models = final_models.cache_fingerprint(final)
+    if models is None:            # stand-in models (tests): never cached
+        return _assess(person, day, final)[0]
+    utc = repository.utc_dates_for(day, person.timezone)
+    key = derived.make_key(person, "assessment", str(day), utc,
+                           derived.utc_digests(person, utc), extra=models)
+    return derived.cached(person, "assessment", str(day), key, lambda: _assess(person, day, final))
+
+
+def _assess(person, day, final):
+    """(Assessment, cacheable): the scoring itself. An unforeseen failure is
+    returned as unavailable but not cached, so it is retried on the next visit."""
+    from people import repository
+
+    from . import final_models
+
+    try:
+        feature_names = final_models.FEATURE_NAMES
 
         epochs, bpm = repository.local_day_readings(person, day)
-        rows, waking, sizes = build_windows(
+        rows, waking, sizes, kept = build_windows(
             epochs, bpm, day, person.timezone, feature_names)
 
         if len(rows) < MIN_WINDOWS_TO_SCORE:
@@ -590,45 +508,41 @@ def assess(person, day):
                     MIN_WINDOWS_TO_SCORE * STEP_SECONDS // 60))
 
         import numpy as np
-        import pandas as pd
 
-        # A DataFrame with named columns, in the order the pipeline was
-        # fitted on. Order matters and is silent when wrong: feeding the
-        # right five numbers in the wrong order raises nothing, it just
-        # returns a different answer.
-        frame = pd.DataFrame(rows)[feature_names]
-        predictions = [int(value) for value in model.predict(frame)]
+        predictions = final_models.predict_all(final, rows)
+        shares, waking_shares = {}, {}
+        for key in final_models.MODEL_KEYS:
+            labels = predictions[key][0]
+            shares[key] = _stress_share(labels)
+            waking_shares[key] = _stress_share([p for p, flag in zip(labels, waking) if flag])
 
-        waking_predictions = [p for p, flag in zip(predictions, waking) if flag]
-        shares = _shares(predictions)
-        dominant = max(shares.items(), key=lambda kv: kv[1])[0]
-        mean_hr_training = distribution["features"]["HR_mean"]["mean"]
-
-        return Assessment.predicted(
+        assessment = Assessment.predicted(
             day=day,
-            dominant=dominant,
             shares=shares,
-            waking_shares=_shares(waking_predictions),
-            n_windows=len(predictions),
-            n_waking_windows=len(waking_predictions),
+            waking_shares=waking_shares,
+            n_windows=len(rows),
+            n_waking_windows=int(sum(waking)),
             mean_bpm=sum(row["HR_mean"] for row in rows) / len(rows),
-            ood_rows=out_of_distribution(rows, feature_names, distribution),
+            ood_rows=out_of_distribution(rows, feature_names, final.distribution),
             device_names=repository.device_names_for_day(person, day),
             spacing=repository.spacing(epochs),
             n_readings=int(len(epochs)),
             timezone=person.timezone,
             median_values_per_window=float(np.median(sizes)),
-            # One value per heartbeat, so about one per beat in a 60 s window.
-            wesad_values_per_window=float(mean_hr_training),
+            wesad_values_per_window=WINDOW_SECONDS / TRAINING_BIN_SECONDS,
             coverage=day_coverage(epochs, person.timezone),
+            window_starts=kept,
+            flags={key: predictions[key][0] for key in final_models.MODEL_KEYS},
+            threshold=final.threshold,
         )
+        return assessment, True
 
     except ArousalUnavailable as exc:
-        return Assessment.unavailable(day, str(exc))
+        return Assessment.unavailable(day, str(exc)), True
     except Exception as exc:  # anything unforeseen: degrade, do not 500
         logger.exception("Arousal assessment failed for %s", day)
         return Assessment.unavailable(
-            day, "The assessment could not be computed: {}".format(exc))
+            day, "The assessment could not be computed: {}".format(exc)), False
 
 
 def scorable_days(person):
@@ -639,17 +553,22 @@ def scorable_days(person):
     """
     from people import repository
 
+    from people import derived, repository
+
     repository.require_person(person)
-    days = []
-    for day in sorted(repository.local_dates_with_data(person), reverse=True):
+
+    def entry(day):
         epochs, _ = repository.local_day_readings(person, day)
         windows = count_scorable_windows(epochs, day, person.timezone)
         hours = day_coverage(epochs, person.timezone)["hours"]
-        days.append({"day": day, "readings": int(len(epochs)),
-                     "windows": windows, "hours": hours,
-                     "complete": hours >= COMPLETE_DAY_HOURS,
-                     "scorable": windows >= MIN_WINDOWS_TO_SCORE})
-    return days
+        return {"day": day, "readings": int(len(epochs)),
+                "windows": windows, "hours": hours,
+                "complete": hours >= COMPLETE_DAY_HOURS,
+                "scorable": windows >= MIN_WINDOWS_TO_SCORE}
+
+    # Each day's entry is cached under its readings (people/derived.py).
+    return derived.per_local_day(
+        person, "day-index", sorted(repository.local_dates_with_data(person), reverse=True), entry)
 
 
 def default_day(days):

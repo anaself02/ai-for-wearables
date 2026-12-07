@@ -1,0 +1,7 @@
+﻿Go for Part 2, with these changes applied to Amendment 4 before it is applied and before any run:
+1. MLP: remove sklearn early_stopping. Use a fixed max_iter=300, no validation split inside fit. Tuning stays in the inner subject-grouped folds. Record any convergence warnings per fit in EXPERIMENTS.md.
+2. HR_mean threshold baseline: state in the amendment that the threshold is chosen to maximise macro-F1 on the training subjects only.
+3. Add to the amendment: pairwise CIs are unadjusted for multiplicity; the pre-declared comparisons are MLP-SVM, MLP-RF, RF-SVM and each model minus each baseline, and nothing else is claimed as a model difference.
+4. Confirm and add a test that oversampling inside the inner tuning folds uses only inner-training rows, never inner-validation rows.
+5. Run the grid with n_jobs=2. Keep all 5 seeds. The determinism test must still pass; show the test count.
+Then apply the final Amendment 4, show me its exact final text, and run the full evaluation (both tasks, all models, 5 seeds). No API calls, no commits, do not touch demo/, act/, the dashboard or existing files. When done, report: the primary and secondary tables with mean, SD and bootstrap CIs, the pairwise differences with CIs, the pooled out-of-fold macro-F1 next to the Table I numbers with a one-line explanation of why they differ, chosen hyperparameters per fold, any failed or unstable runs, and a plain statement of whether the MLP beats the classical models beyond the uncertainty. Do not claim a winner if CIs overlap.

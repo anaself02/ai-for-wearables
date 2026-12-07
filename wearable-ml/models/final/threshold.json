@@ -1,0 +1,5 @@
+{
+ "cut": 78.0009238676895,
+ "feature": "HR_mean",
+ "rule": "stress (1) if HR_mean > cut, else non-stress (0); score = HR_mean - cut"
+}

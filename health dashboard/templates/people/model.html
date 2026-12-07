@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Model - {{ person.display_name }} ({{ person.device_label }}){% endblock %}
+
+{% comment %}
+  The models that score personal data, and their WESAD evidence.
+
+  Nothing factual is typed in here. The model card comes from
+  wearable-ml/models/final/model_card.json (Amendment 8), and every result table
+  from the CSV files the WESAD evaluation wrote (health/wesad_results.py). A
+  missing file shows a message in place of its section; an altered model file
+  shows the integrity error at the top.
+{% endcomment %}
+
+{% block content %}
+  <p class="small"><a href="{% url 'people:person' person.slug %}">&larr; {{ person.display_name }}</a></p>
+  <h1>Model</h1>
+  <p class="lede">The four frozen models that score {{ person.display_name }}'s data, how they did on WESAD, and what they cannot claim.</p>
+  <p class="notice"><strong>{{ scored_only }}</strong></p>
+
+  {% if integrity_error %}
+    <div class="notice" role="alert"><strong>The frozen models cannot be used: {{ integrity_error }}</strong>
+      No day or session is scored until this is fixed.</div>
+  {% endif %}
+
+  <section aria-labelledby="claim-heading">
+    <h2 id="claim-heading">What these models can and cannot claim</h2>
+    <ul class="limitations">
+      <li><strong>Heart rate only.</strong> Five features per 60 s window (mean, standard deviation, minimum, maximum and slope of the heart rate). No skin conductance or temperature, which carry much of the stress signal in WESAD.</li>
+      <li><strong>Fifteen people in one laboratory.</strong> Young adults, one session each, where "stress" is a public-speaking and arithmetic test. The models have never seen ordinary daily life.</li>
+      <li><strong>Stress-like or not, nothing more.</strong> Each window is called stress-like or not. A share of stress-like windows is not a measure of how stressed anyone was.</li>
+      <li><strong>The WESAD numbers below are about WESAD.</strong> They come from leave-one-subject-out tests on those fifteen people, not from anyone's own data. On your own labelled sessions the models are only graded (at least {{ min_per_class }} labelled windows per class), for you alone, with no confidence interval, and never refitted or re-tuned.</li>
+      <li><strong>Consumer data sit outside the training data.</strong> A wrist device reports an already-smoothed heart rate. When {% widthratio ood_flag 1 100 %}% or more of the windows fall outside the WESAD range on any feature, the scores are flagged as not interpretable.</li>
+      <li><strong>The deployed MLP is the converged one.</strong> With the pre-declared budget of 300 iterations, every MLP fit stopped before it had converged. The frozen MLP was therefore trained with 2000 iterations (Amendment 7), and its WESAD result at that budget is labelled exploratory.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="card-heading">
+    <h2 id="card-heading">The frozen models (model card)</h2>
+    {% if not card %}
+      <p class="empty-msg">The model card could not be read, so this page cannot describe the models honestly. Check that <code>FINAL_MODELS_DIR</code> (or <code>WEARABLE_ML_DIR</code>) points at wearable-ml/models/final.</p>
+    {% else %}
+      <dl class="person-facts">
+        <div><dt class="label">Rule</dt><dd>{{ card.amendment }}; {{ card.task }}</dd></div>
+        <div><dt class="label">Training data</dt><dd>{{ card.training_table.n_windows }} windows of {{ card.training_table.window_seconds }} s (step {{ card.training_table.step_seconds }} s) from {{ card.training_table.n_subjects }} WESAD subjects: {{ card.training_table.windows_per_class.non_stress }} non-stress, {{ card.training_table.windows_per_class.stress }} stress. {{ card.training_table.resolution }}.</dd></div>
+        <div><dt class="label">Features</dt><dd>{{ card.features|join:", " }}</dd></div>
+        <div><dt class="label">Slope</dt><dd>{{ card.slope }}</dd></div>
+        <div><dt class="label">Training table sha256</dt><dd><code>{{ card.training_table.sha256 }}</code></dd></div>
+        <div><dt class="label">Code sha256</dt><dd><code>{{ card.code_sha256 }}</code></dd></div>
+        <div><dt class="label">Versions</dt><dd>{% for name, version in card.versions.items %}{{ name }} {{ version }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
+        <div><dt class="label">Frozen</dt><dd>{{ card.created_utc }}</dd></div>
+      </dl>
+
+      {% for row in model_rows %}
+        <div class="score-model">
+          <h3>{{ row.title }}</h3>
+          <ul>
+            {% if row.key == "threshold" %}
+              <li>Cut: stress-like when HR_mean is above <span class="derived">{{ row.entry.cut|floatformat:2 }} bpm</span> ({{ row.entry.rule }}).</li>
+            {% else %}
+              <li>Hyperparameters: {% for name, value in row.entry.hyperparameters.items %}<code>{{ name }}={{ value }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}
+                (most often chosen: {{ row.entry.chosen_in }} of {{ row.entry.outer_fits }} WESAD outer fits{% if row.entry.runner_up %}; next {{ row.entry.runner_up.count }}{% endif %}).</li>
+              <li>Fit: {{ row.entry.fit_rules.scaler }}; {{ row.entry.fit_rules.class_balance }}; seed {{ row.entry.seed }}{% if row.entry.n_estimators %}; {{ row.entry.n_estimators }} trees{% endif %}.</li>
+              {% if row.key == "mlp" %}<li>max_iter {{ row.entry.max_iter }}, stopped after {{ row.entry.n_iter }} iterations ({% if row.entry.converged %}converged{% else %}did NOT converge{% endif %}), no early stopping.</li>{% endif %}
+            {% endif %}
+            <li>File <code>{{ row.entry.file }}</code>, sha256 <code>{{ row.entry.sha256 }}</code>.</li>
+          </ul>
+          <div class="table-scroll"><table>
+            <thead><tr><th>WESAD result at R2 (per-subject mean, 95% CI)</th>{% for metric, value in row.pre_declared %}<th class="num">{{ metric }}</th>{% endfor %}</tr></thead>
+            <tbody>
+              <tr><td>Pre-declared (Amendment 5){% if row.key == "mlp" %}, max_iter=300{% endif %}</td>
+                {% for metric, value in row.pre_declared %}<td class="num">{{ value.mean|floatformat:3 }} [{{ value.ci_low|floatformat:3 }}, {{ value.ci_high|floatformat:3 }}]</td>{% endfor %}</tr>
+              {% if row.exploratory %}
+                <tr><td>EXPLORATORY (Amendment 7), max_iter=2000, the deployed MLP</td>
+                  {% for metric, value in row.exploratory %}<td class="num">{{ value.mean|floatformat:3 }} [{{ value.ci_low|floatformat:3 }}, {{ value.ci_high|floatformat:3 }}]</td>{% endfor %}</tr>
+              {% endif %}
+            </tbody>
+          </table></div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="t3-heading">
+    <h2 id="t3-heading">Table III: models and baselines on WESAD (binary, pre-declared)</h2>
+    <p class="muted small">Nested leave-one-subject-out on the beat-level table (Amendment 4): per-subject mean over 15 subjects with 95% bootstrap CI, seeds averaged first. Read from <code>eval/results/summary_binary.csv</code>.</p>
+    {% if results.table_iii %}
+      {% for metric, rows in results.table_iii %}
+        <div class="table-scroll"><table>
+          <thead><tr><th>{{ metric }}</th><th class="num">Mean</th><th class="num">95% CI</th></tr></thead>
+          <tbody>{% for title, v in rows %}<tr><td>{{ title }}</td><td class="num">{{ v.mean|floatformat:3 }}</td><td class="num">[{{ v.low|floatformat:3 }}, {{ v.high|floatformat:3 }}]</td></tr>{% endfor %}</tbody>
+        </table></div>
+      {% endfor %}
+    {% else %}<p class="empty-msg">{{ results.errors.table_iii }}</p>{% endif %}
+  </section>
+
+  <section aria-labelledby="t4-heading">
+    <h2 id="t4-heading">Table IV: pre-declared differences (binary)</h2>
+    <p class="muted small">Paired differences over subjects with 95% bootstrap CI, not adjusted for multiplicity. A difference counts only when its CI excludes 0. Read from <code>eval/results/differences_binary.csv</code>.</p>
+    {% if results.table_iv %}
+      {% for metric, rows in results.table_iv %}
+        <div class="table-scroll"><table>
+          <thead><tr><th>{{ metric }}</th><th class="num">Mean</th><th class="num">95% CI</th><th>CI excludes 0</th></tr></thead>
+          <tbody>{% for pair, v, excludes in rows %}<tr><td>{{ pair }}</td><td class="num">{{ v.mean|floatformat:3 }}</td><td class="num">[{{ v.low|floatformat:3 }}, {{ v.high|floatformat:3 }}]</td><td>{{ excludes|yesno:"yes,no" }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      {% endfor %}
+    {% else %}<p class="empty-msg">{{ results.errors.table_iv }}</p>{% endif %}
+  </section>
+
+  <section aria-labelledby="cm-heading">
+    <h2 id="cm-heading">Confusion matrices (binary, pre-declared)</h2>
+    <p class="muted small">Pooled over the 15 held-out subjects and 5 seeds; each cell is a count with the share of its true class. Read from <code>eval/results/confusion_binary.csv</code>.</p>
+    {% if results.confusion %}
+      {% for title, cells, n_windows, n_seeds in results.confusion %}
+        <div class="table-scroll"><table aria-label="Confusion matrix, {{ title }}">
+          <thead><tr><th>{{ title }}: actual \ predicted</th><th class="num">non-stress</th><th class="num">stress</th></tr></thead>
+          <tbody>
+            <tr><td>non-stress</td>{% for count, share in cells.0 %}<td class="num">{{ count }} ({{ share|floatformat:2 }})</td>{% endfor %}</tr>
+            <tr><td>stress</td>{% for count, share in cells.1 %}<td class="num">{{ count }} ({{ share|floatformat:2 }})</td>{% endfor %}</tr>
+          </tbody>
+        </table></div>
+        <p class="muted small">{{ n_windows }} test windows x {{ n_seeds }} seeds.</p>
+      {% endfor %}
+      {% if results.figures.confusion %}<p><img src="{% url 'people:model_figure' person.slug 'confusion' %}" alt="Confusion matrices of the threshold, SVM, random forest and MLP on WESAD" style="max-width:100%"></p>{% endif %}
+    {% else %}<p class="empty-msg">{{ results.errors.confusion }}</p>{% endif %}
+  </section>
+
+  <section aria-labelledby="t5-heading">
+    <h2 id="t5-heading">Heart-rate resolution: interaction heatmap and Table V</h2>
+    <p class="muted small">Amendment 5: models trained and tested on beat-level heart rate (R1s) or on 3 s bins (R2), and beat-level models tested on 3 s data (R1stoR2). The deployed models are trained at R2. Pre-declared results (MLP max_iter=300). Read from <code>eval/results/resolution/</code>.</p>
+    {% if results.figures.heatmap %}
+      <p><img src="{% url 'people:model_figure' person.slug 'heatmap' %}" alt="Heatmap of per-subject mean macro-F1 by model and resolution" style="max-width:100%"></p>
+    {% else %}<p class="empty-msg">The heatmap file was not found.</p>{% endif %}
+    {% if results.table_v %}
+      <div class="table-scroll"><table>
+        <thead><tr><th>Quantity</th><th>Metric</th><th class="num">Mean</th><th class="num">95% CI</th><th>CI excludes 0</th></tr></thead>
+        <tbody>{% for label, metric, v, excludes in results.table_v %}<tr><td>{{ label }}</td><td>{{ metric }}</td><td class="num">{{ v.mean|floatformat:3 }}</td><td class="num">[{{ v.low|floatformat:3 }}, {{ v.high|floatformat:3 }}]</td><td>{{ excludes|yesno:"yes,no" }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}<p class="empty-msg">{{ results.errors.table_v }}</p>{% endif %}
+  </section>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How a day or a session is scored</h2>
+    <ol>
+      <li>{{ person.display_name }}'s stored readings are cut into {{ window_seconds }} s windows stepping {{ step_seconds }} s. A window with fewer than {{ min_samples }} readings is dropped.</li>
+      <li>Five features per window. The slope is fitted in bpm per second against the reading times, as in training.</li>
+      <li>All four frozen models score every window. Their file hashes are checked against the model card first.</li>
+      <li>Days: each model's share of stress-like windows, only for days with at least {{ min_windows }} scorable windows. There are no labels, so there are no metrics.</li>
+      <li>Sessions: macro-F1, balanced accuracy, AUROC and the confusion matrix, only with at least {{ min_per_class }} labelled windows per class. Below that, counts only.</li>
+      <li>Nothing is learned from the data: no fit, no tuning and no threshold change, ever.</li>
+    </ol>
+  </section>
+{% endblock %}

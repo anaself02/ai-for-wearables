@@ -1,0 +1,19 @@
+{% comment %}
+  The pre-declared scoring rule (docs/SESSIONS_PROTOCOL.md, wearable-ml Amendments 2
+  and 8), closed by default. Included under the per-session table, and on its own
+  when there is no score yet.
+{% endcomment %}
+<details class="pending score-how">
+  <summary>How this is scored</summary>
+  <ul>
+    <li>Windows of {{ window_seconds }} s stepping {{ step_seconds }} s, with at least {{ min_samples }} readings each.</li>
+    <li>A window is labelled only if it lies fully inside one session and starts at least
+      <strong>{{ label_lag }} s</strong> after the session start (label-lag buffer).</li>
+    <li>Primary score: Rest (non-stress) against Stress task (stress). Recovery and Natural stress are reported per session only.</li>
+    <li>A headline score needs at least <strong>{{ min_per_class }}</strong> labelled windows per class;
+      below that only the counts are shown.</li>
+    <li>Scores are for you alone and are never pooled with anyone else's.</li>
+    <li>{{ no_intervals }}</li>
+    <li>Pre-declared rule: docs/SESSIONS_PROTOCOL.md.</li>
+  </ul>
+</details>

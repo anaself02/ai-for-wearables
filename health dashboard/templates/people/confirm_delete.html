@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} - Health Dashboard{% endblock %}
+
+{% comment %}
+  One confirmation page for the three deletes (a profile, all of its data, one
+  local day). It lists exactly what goes, what stays, and where the backup is
+  written, and deletes only on a POST with the person's name typed back.
+{% endcomment %}
+
+{% block content %}
+  <p class="small"><a href="{{ cancel_url }}">&larr; Back</a></p>
+  <h1>{{ heading }}</h1>
+  <p class="lede">{{ intro }}</p>
+
+  {% if error %}<div class="notice error" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+
+  <section class="confirm-delete" aria-labelledby="what-heading">
+    <h2 id="what-heading">What will be deleted</h2>
+    <table class="delete-counts">
+      <tbody>
+        {% for label, count in rows %}
+          <tr><th scope="row">{{ label }}</th><td class="num">{{ count|floatformat:"0g" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2>What is kept</h2>
+    <ul class="limitations">
+      {% for line in kept %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+
+    <p class="notice">Before anything is deleted, the whole database is copied to
+      <code>{{ backup_dir }}</code>. If that copy fails, nothing is deleted. The delete
+      runs as one transaction and is written to the audit log.</p>
+
+    <form method="post" class="confirm-form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="confirm-name">Type <strong class="confirm-name">{{ target.display_name }}</strong> to confirm</label>
+        <input id="confirm-name" name="confirm_name" type="text" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="form-submit">
+        <button class="btn" type="submit">{{ button }}</button>
+        <a class="btn secondary" href="{{ cancel_url }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

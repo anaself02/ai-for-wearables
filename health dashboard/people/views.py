@@ -11,24 +11,23 @@ minimum and maximum bpm, raw rows) or computed by this app from those rows
 "derived" class, which the stylesheet draws dashed.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from functools import wraps
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 
-from django.http import Http404
+from django.http import FileResponse, Http404
 
 from health import arousal as arousal_module
+from health import day_summary, final_models, wesad_results
 from members.access import person_or_404
 
 from . import repository
+from . import sessions as sessions_module
 from .models import Person
-from .sources import get_adapter
 
-EXPECTED_AFTER_PRESENTATION = (
-    "No data uploaded yet. Expected after the mid-project presentation.")
 NO_DATA_YET = "No data uploaded yet."
 
 WINDOWS = [7, 30, 90]
@@ -38,8 +37,6 @@ RAW_ROWS_SHOWN = 100
 
 def empty_message(person):
     """The honest empty state. Never a placeholder, sample or invented number."""
-    if not get_adapter(person.adapter_key).implemented:
-        return EXPECTED_AFTER_PRESENTATION
     return NO_DATA_YET
 
 
@@ -203,34 +200,54 @@ def raw_day(request, person, day):
 
 
 # ---------------------------------------------------------------------------
-# arousal: the WESAD-trained model, applied to one person's chosen day
+# arousal: the four frozen WESAD models, applied to one person's chosen day
 # ---------------------------------------------------------------------------
 
-CONDITION_NAMES = {1: "baseline condition", 2: "stress condition (TSST)",
-                   3: "amusement condition"}
+RECENT_DAYS = 9    # days offered as buttons (one row at 1440px); any other day through the selector
 
 
 def share_rows(assessment):
-    """[(condition, share of all windows, share of waking windows)]."""
-    return [(CONDITION_NAMES[label], assessment.shares.get(label, 0.0),
-             assessment.waking_shares.get(label, 0.0))
-            for label in CONDITION_NAMES]
+    """[(model title, share of all windows called stress, share of waking windows)]."""
+    return [(title, assessment.shares.get(key), assessment.waking_shares.get(key))
+            for key, title in final_models.MODEL_NAMES]
+
+
+def day_presentation(person, day, assessment):
+    """The tiles, the model table and the timeline of one scored day."""
+    from people.models import Session
+
+    start, end = repository.local_day_bounds(day, person.timezone)
+    _, values, _ = repository.minute_means(person, day)
+    sessions = [(int(s.start_utc.timestamp()), int(s.end_utc.timestamp()), s.kind)
+                for s in Session.objects.filter(person=person, start_utc__lt=_utc(end),
+                                                end_utc__gt=_utc(start)).order_by("start_utc")]
+    return {
+        "tiles": day_summary.tiles(assessment, person.timezone),
+        "caveat_line": day_summary.CAVEAT_LINE,
+        "model_rows": day_summary.model_rows(assessment),
+        "timeline": day_summary.timeline(assessment, values, start, end, sessions, person.timezone),
+    }
+
+
+def _utc(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc)
 
 
 @person_page
 def arousal_view(request, person):
     """List the scorable days and score one: ?date=YYYY-MM-DD, default newest.
 
-    The model was trained on WESAD only. The chosen day is only scored; nothing
+    The four frozen models were trained on WESAD only. The chosen day is only scored; nothing
     is fitted or saved. The person, device and reading spacing are shown with
-    the result so a Fitbit day and an EmotiBit day can never look alike.
+    the result so days from different devices can never look alike.
     """
     context = {"min_windows": arousal_module.MIN_WINDOWS_TO_SCORE,
                "complete_hours": arousal_module.COMPLETE_DAY_HOURS,
                "scored_only": arousal_module.WESAD_ONLY_NOTICE,
                "window_seconds": arousal_module.WINDOW_SECONDS,
                "step_seconds": arousal_module.STEP_SECONDS,
-               "min_samples": arousal_module.MIN_SAMPLES_PER_WINDOW}
+               "min_samples": arousal_module.MIN_SAMPLES_PER_WINDOW,
+               "ood_flag": arousal_module.OOD_FLAG_SHARE}
     if not person.has_data:
         return render_person(request, "people/arousal.html", person, context)
 
@@ -246,7 +263,8 @@ def arousal_view(request, person):
             messages.error(request, "That is not a valid date; showing the most "
                                     "recent scorable day instead.")
 
-    context.update({"days": days, "default_day": default, "chosen": chosen})
+    context.update({"days": days, "default_day": default, "chosen": chosen,
+                    "recent_days": days[:RECENT_DAYS]})
     if chosen is None:
         context["no_scorable_day"] = True
     else:
@@ -255,17 +273,43 @@ def arousal_view(request, person):
         if assessment.available:
             context["share_rows"] = share_rows(assessment)
             context["spacing"] = assessment.spacing
+            context.update(day_presentation(person, chosen, assessment))
     return render_person(request, "people/arousal.html", person, context)
 
 
 @person_page
-def arousal_methodology(request, person):
-    """What the model is, how it was tested, and what it cannot tell you."""
-    return render_person(request, "people/arousal_methodology.html", person, {
-        "card": arousal_module.load_model_card(),
+def model_page(request, person):
+    """The frozen models, their WESAD evidence and what they cannot claim.
+
+    Everything factual is read from wearable-ml (the model card and the result
+    files); a missing or altered file shows a message instead of numbers.
+    """
+    try:
+        final_models.verify()
+        integrity = ""
+    except final_models.FinalModelsUnavailable as exc:
+        integrity = str(exc)
+    card = arousal_module.load_model_card()
+    return render_person(request, "people/model.html", person, {
+        "card": card,
+        "model_rows": final_models.card_rows(card) if card else [],
+        "integrity_error": integrity,
+        "model_names": final_models.MODEL_NAMES,
+        "results": wesad_results.load_all(),
         "window_seconds": arousal_module.WINDOW_SECONDS,
         "step_seconds": arousal_module.STEP_SECONDS,
         "min_samples": arousal_module.MIN_SAMPLES_PER_WINDOW,
         "min_windows": arousal_module.MIN_WINDOWS_TO_SCORE,
+        "min_per_class": sessions_module.MIN_WINDOWS_PER_CLASS,
+        "ood_flag": arousal_module.OOD_FLAG_SHARE,
         "scored_only": arousal_module.WESAD_ONLY_NOTICE,
     })
+
+
+@person_page
+def model_figure(request, person, name):
+    """One whitelisted WESAD result figure from wearable-ml, opened read-only."""
+    path = wesad_results.figure_path(name)
+    if path is None:
+        raise Http404("No such figure.")
+    return FileResponse(open(path, "rb"), content_type="image/png")

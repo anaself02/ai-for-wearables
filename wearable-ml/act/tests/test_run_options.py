@@ -1,8 +1,10 @@
 """--only, --repeats (pilots), --workers, retries and SDK settings. Fake client only."""
 
+import io
 import json
 import os
 import random
+import threading
 import time
 import unittest
 
@@ -101,14 +103,39 @@ class ConcurrencyTests(Workspace):
         self.assertEqual(again.calls, 0)                        # the cache still works
 
     def test_the_rate_limit_holds_across_workers(self):
+        # Exact and timing-free: a frozen clock and a sleep that only records how long
+        # each worker was told to wait. One limiter shared by 4 workers must hand out 8
+        # distinct start slots exactly 0.1 s apart (600/min); a missing lock or a limiter
+        # per worker would hand out the same slot twice.
+        waits, lock = [], threading.Lock()
+
+        def record(seconds):
+            with lock:
+                waits.append(seconds)
+
+        client = FakeClient("m", delay=0.01)
+        out = io.StringIO()
+        run.run(self.args("--approve", "--workers", "4", "--rpm", "600"),
+                client_factory=lambda model: client, out=out, sleep=record,
+                clock=lambda: 0.0)
+        self.assertEqual(client.calls, 8)
+        self.assertEqual(len(waits), 7)                        # the first call starts at once
+        for got, want in zip(sorted(waits), [0.1 * i for i in range(1, 8)]):
+            self.assertAlmostEqual(got, want, places=9)
+
+    def test_the_rate_limit_holds_across_workers_in_real_time(self):
+        # Real clock. A busy machine can only make a thread record its start LATE, never
+        # early, so the n-th start can never come before began + n x 0.1 s if the limiter
+        # works; this bound is safe against scheduling jitter. (Comparing neighbouring
+        # starts is not: one late thread shrinks the gap after it, e.g. 0.147 then 0.053.)
         client = FakeClient("m", delay=0.05)
-        began = time.monotonic()
+        began = time.perf_counter()                            # FakeClient's clock
         self.go(client, "--approve", "--workers", "4", "--rpm", "600", sleep=time.sleep)
         starts = sorted(client.starts)
-        gaps = [b - a for a, b in zip(starts, starts[1:])]
         self.assertEqual(len(starts), 8)
-        self.assertGreaterEqual(min(gaps), 0.1 - 0.01, gaps)   # 600/min = one start per 0.1 s
-        self.assertGreaterEqual(time.monotonic() - began, 7 * 0.1 - 0.01)
+        for n, start in enumerate(starts):
+            self.assertGreaterEqual(start - began, n * 0.1 - 0.01,
+                                    [round(s - began, 3) for s in starts])
 
     def test_a_failed_call_is_recorded_and_the_rest_continue(self):
         client = FakeClient("m", fail_on={2}, error=llm.CallFailed("400 bad request"))

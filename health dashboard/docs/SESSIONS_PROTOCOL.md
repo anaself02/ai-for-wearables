@@ -81,3 +81,16 @@ predicted stress.
 Sessions belong to the person who recorded them. The free-text note is never
 logged, never exported and never sent to any external service. The export
 replaces dates with "Session 1..N" and minutes relative to the first session.
+
+## Update, 2026-12-05: models replaced by Amendment 8 (the rule above is unchanged)
+
+The comparison section above described the models used until 2026-12-05. From
+wearable-ml `PRE_DECLARED.md` Amendment 8, written before any personal score with
+them, sessions are graded with the four frozen binary models instead (HR_mean
+threshold with the macro-F1 cut, SVM, random forest, MLP), refit once on all 15
+WESAD subjects at R2 and loaded read-only. The majority class and the in-memory
+default SVM are no longer used. Metrics add AUROC. The labelling rule, the
+30-windows-per-class rule, the per-person reporting and the limits are unchanged.
+The slope feature is now bpm per second against the reading times. The two pilot
+sessions recorded before this change (17 labelled windows per class) were never
+scored with metrics.

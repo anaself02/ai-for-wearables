@@ -1,15 +1,13 @@
 """The Sessions tab: entering labels, the labelling rule, grading, access, export.
 
-Every reading is synthetic (people.testing). Most tests use a stand-in for the
-WESAD-trained models; the guard and pinning tests use the real WESAD feature
-table when the sibling wearable-ml project is present, and skip otherwise.
+Every reading is synthetic (people.testing). Most tests use stand-ins for the
+four frozen WESAD models (health.test_final_models); the guard test uses the real
+frozen models when the sibling wearable-ml project is present, and skips otherwise.
 """
 
-import importlib.util
 import logging
 import os
 import re
-import sys
 import tempfile
 from datetime import date, datetime, time, timedelta, timezone
 from unittest import mock, skipUnless
@@ -19,7 +17,8 @@ from django.conf import settings
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from health import arousal, wesad_binary
+from health import arousal, final_models
+from health.test_final_models import fake_final, patched_final
 from health.test_arousal import make_person
 from people import sessions
 from people.fitguard import fit_guard
@@ -30,27 +29,11 @@ from people.testing import StaffTestCase, make_user
 TZ = "America/Toronto"
 DAY = date(2026, 9, 17)          # synthetic readings cover 2026-09-17 and -18 UTC
 NOTE = "zebra-note-should-never-leave"
-WESAD_CSV = os.path.join(settings.WEARABLE_ML_DIR, "results", "features.csv")
-HAS_WESAD = os.path.exists(WESAD_CSV)
-
-
-class FakeSVM:
-    """Stress when HR_mean is above 70; predicts only, never fits."""
-
-    def predict(self, frame):
-        return [int(v > 70) for v in frame["HR_mean"]]
-
-
-def fake_models():
-    stats = {"min": 40.0, "max": 150.0, "mean": 75.0, "std": 10.0}
-    return wesad_binary.BinaryModels(
-        svm=FakeSVM(), threshold=60.0, majority=0,
-        distribution={name: dict(stats) for name in wesad_binary.FEATURE_NAMES},
-        n_windows=1015, n_subjects=15)
+HAVE_FINAL = os.path.exists(os.path.join(settings.FINAL_MODELS_DIR, "model_card.json"))
 
 
 def patched_models():
-    return mock.patch.object(wesad_binary, "train", side_effect=fake_models)
+    return patched_final()
 
 
 def add(person, kind, start, minutes, note="", rating=None, day=DAY):
@@ -226,16 +209,90 @@ class GradingTests(TestCase):
             rows = [sum(r) for r in m["confusion"]]
             self.assertEqual(rows, [37, 37], title)
             self.assertEqual([c["support"] for c in m["per_class"]], [37, 37], title)
-        majority = dict(result.results)["Majority class (WESAD)"]
-        self.assertEqual(majority["confusion"], [[37, 0], [37, 0]])
+        for title, m in result.results:
+            self.assertIsNotNone(m["auroc"], title)
+            self.assertTrue(0.0 <= m["auroc"] <= 1.0, title)
 
-    def test_no_sessions_and_no_wesad_table_are_said_plainly(self):
+    def test_all_windows_are_predicted_in_one_call_with_the_same_result_as_one_call_per_session(self):
+        for kind, start in (("rest", time(10, 0)), ("stress_task", time(10, 20)),
+                            ("recovery", time(10, 40)), ("rest", time(12, 0)),
+                            ("natural_stress", time(13, 0))):
+            add(self.person, kind, start, 10 if start.hour >= 12 else 20)
+        real = final_models.predict_all
+        calls = []
+
+        def counting(final, rows):
+            calls.append(len(rows))
+            return real(final, rows)
+
+        with patched_models(), mock.patch.object(final_models, "predict_all", counting):
+            result = sessions.score(self.person)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0], sum(row["windows"] for row in result.per_session))
+
+        # The per-session shares equal what separate calls on each session's windows give.
+        final = fake_final()
+        for number, session, epochs, cover, rows in sessions.session_windows(self.person):
+            separate = real(final, rows)
+            shown = dict(result.per_session[number - 1]["stress"])
+            for key in final_models.MODEL_KEYS:
+                want = (sum(separate[key][0]) / len(rows)) if rows else None
+                self.assertEqual(shown[key], want, (number, key))
+
+    def test_no_sessions_and_no_frozen_models_are_said_plainly(self):
         self.assertEqual(sessions.score(self.person).reason, "No sessions recorded yet.")
         add(self.person, "rest", time(10, 0), 10)
-        with tempfile.TemporaryDirectory() as empty, override_settings(WEARABLE_ML_DIR=empty):
+        with tempfile.TemporaryDirectory() as empty, override_settings(FINAL_MODELS_DIR=empty):
             result = sessions.score(self.person)
         self.assertFalse(result.available)
-        self.assertIn("WESAD feature table was not found", result.reason)
+        self.assertIn("frozen model card was not found", result.reason)
+
+    def exact(self, kind, start, seconds):
+        begin = sessions.local_to_utc(DAY, start, self.person.timezone)
+        return Session.objects.create(person=self.person, kind=kind, start_utc=begin,
+                                      end_utc=begin + timedelta(seconds=seconds))
+
+    def test_the_30_window_rule_at_its_boundary(self):
+        # 990 s holds windows from start + 60 s to end - 60 s: exactly 30.
+        self.assertEqual(sessions.MIN_WINDOWS_PER_CLASS, 30)
+        self.exact("rest", time(10, 0), 990)
+        stress = self.exact("stress_task", time(10, 30), 960)       # 29 windows
+        with patched_models():
+            result = sessions.score(self.person)
+        self.assertEqual(result.counts, {"non_stress": 30, "stress": 29, "other": 0})
+        self.assertFalse(result.enough)
+        self.assertEqual(result.results, [])
+        stress.delete()
+        self.exact("stress_task", time(10, 30), 990)                # 30 windows
+        with patched_models():
+            result = sessions.score(self.person)
+        self.assertEqual(result.counts, {"non_stress": 30, "stress": 30, "other": 0})
+        self.assertTrue(result.enough)
+        self.assertEqual([title for title, _ in result.results],
+                         [title for _, title in final_models.MODEL_NAMES])
+
+    def test_every_session_reports_all_four_models_share(self):
+        add(self.person, "rest", time(10, 0), 10)
+        add(self.person, "recovery", time(10, 10), 10)
+        with patched_models():
+            result = sessions.score(self.person)
+        for row in result.per_session:
+            self.assertEqual([key for key, _ in row["stress"]], final_models.MODEL_KEYS)
+
+    def test_out_of_distribution_sessions_are_flagged_not_interpretable(self):
+        add(self.person, "rest", time(10, 0), 20)
+        add(self.person, "stress_task", time(10, 20), 20)
+        narrow = {"min": 1000.0, "max": 1001.0, "mean": 1000.5, "std": 1.0}
+        with patched_final(fake_final(stats=narrow)):
+            result = sessions.score(self.person)
+        self.assertTrue(result.out_of_distribution)
+        self.assertTrue(result.results)                  # still shown ...
+        self.assertIn("NOT interpretable", result.caveat)  # ... and flagged
+        wide = {"min": -1000.0, "max": 1000.0, "mean": 70.0, "std": 10.0}
+        with patched_final(fake_final(stats=wide)):
+            result = sessions.score(self.person)
+        self.assertFalse(result.out_of_distribution)
+        self.assertNotIn("NOT interpretable", result.caveat)
 
     def test_coverage_counts_readings_and_warns_when_low(self):
         session = add(self.person, "rest", time(10, 0), 10)
@@ -266,19 +323,20 @@ class PageAndCaveatTests(StaffTestCase):
             add(self.person, "stress_task", time(11, 0), stress)
             html = self.get()
             block = score_block(html)
-            for needed in ("not a clinical or validated measure", "outside the WESAD",
+            for needed in ("not a clinical measure", "outside the WESAD",
                            "Fitbit Air", "median reading spacing",
                            "No confidence interval is possible",
                            "do not generalise"):
                 self.assertIn(needed, block, (rest, needed))
             outside = html.replace(block, "")
-            for score_text in ("Macro-F1", "share predicted stress", "Primary score ("):
+            for score_text in ("Macro-F1", "Share predicted stress", "Primary score",
+                               'class="confusion"', 'class="score-summary"'):
                 self.assertNotIn(score_text, outside, score_text)
             if rest == 20:
                 self.assertIn("Macro-F1", block)
                 self.assertLess(block.index("not a clinical"), block.index("Macro-F1"))
             else:
-                self.assertIn("Not enough labelled data to score", block)
+                self.assertIn("Metrics need at least 30 labelled windows per class", block)
                 self.assertNotIn("Macro-F1", block)
 
     def test_a_score_cannot_be_built_without_its_evidence(self):
@@ -290,9 +348,14 @@ class PageAndCaveatTests(StaffTestCase):
         with open(path, encoding="utf-8") as handle:
             source = handle.read()
         block_start = source.index('<div class="session-score">')
-        caveat = source.index("{{ score.caveat }}")
+        # The warning (or, in distribution, the caveat) opens the block in both
+        # branches; every score is printed after it.
+        caveat = source.index("score-warning")
+        self.assertEqual(source.count("score-warning"), 2)
+        self.assertEqual(source.count("not a clinical measure"), 2)
+        self.assertEqual(source.count("score.worst_ood_feature"), 2)
         self.assertLess(block_start, caveat)
-        for name in ("score.results", "score.per_session", "score.counts", "score.enough"):
+        for name in ("score.results", "score_rows", "score.per_session", "score.counts", "score.enough"):
             for match in re.finditer(re.escape(name), source):
                 self.assertGreater(match.start(), caveat, name)
 
@@ -303,9 +366,200 @@ class PageAndCaveatTests(StaffTestCase):
                      "Only on yourself", "Stop at any time", "subjective",
                      "60 s</strong> after the session start", "30</strong> labelled windows per class"):
             self.assertIn(text, html, text)
-        with tempfile.TemporaryDirectory() as empty, override_settings(WEARABLE_ML_DIR=empty):
+        with tempfile.TemporaryDirectory() as empty, override_settings(FINAL_MODELS_DIR=empty):
             html = self.client.get(reverse("people:sessions", args=["alpha"])).content.decode()
-        self.assertIn("WESAD feature table was not found", html)
+        self.assertIn("frozen model card was not found", html)
+
+    def page(self, final=None):
+        with patched_final(final):
+            return self.client.get(reverse("people:sessions", args=["alpha"])).content.decode()
+
+    def enough_sessions(self):
+        add(self.person, "rest", time(10, 0), 20)
+        add(self.person, "stress_task", time(11, 0), 20)
+
+    def test_out_of_distribution_shows_one_warning_and_no_duplicates(self):
+        self.enough_sessions()
+        block = score_block(self.page())            # the stand-in range puts windows outside
+        with patched_final():
+            worst = sessions.score(self.person).worst_ood_feature
+        self.assertEqual(block.count("NOT interpretable"), 1)
+        self.assertEqual(block.count("score-warning"), 1)
+        self.assertNotIn("OUT OF DISTRIBUTION:", block)
+        self.assertIn('class="notice score-warning"', block)
+        warning = block[:block.index('<div class="score-grid">')]
+        for text in ("NOT interpretable", "outside the WESAD training range ({})".format(worst),
+                     "Wrist heart rate only, models trained on laboratory stress (WESAD), not a clinical measure."):
+            self.assertIn(text, warning, text)
+
+    def test_in_distribution_shows_the_plain_caveat_in_the_same_place(self):
+        self.enough_sessions()
+        wide = {"min": -1000.0, "max": 1000.0, "mean": 70.0, "std": 10.0}
+        block = score_block(self.page(fake_final(stats=wide)))
+        self.assertNotIn("NOT interpretable", block)
+        self.assertIn('class="score-caveat score-warning"', block)
+        self.assertIn("under the 25% flag", block)
+        self.assertIn("not a clinical measure", block)
+        self.assertLess(block.index("score-warning"), block.index("score-summary"))
+
+    def test_the_results_layout(self):
+        self.enough_sessions()
+        block = " ".join(score_block(self.page()).split())
+        grid = block[block.index('<div class="score-grid">'):block.index("<h3>Per session</h3>")]
+        self.assertEqual(grid.count('<div class="score-col">'), 2)
+        left, right = grid.split('<div class="score-col">')[1:]
+        self.assertEqual(left.count('<li>'), 4)
+        self.assertIn("What the models are and what they cannot claim", left)
+        summary = left[left.index('class="score-summary"'):]
+        for head in ("Macro-F1", "Balanced accuracy", "AUROC", "Stress recall", "Non-stress recall"):
+            self.assertIn(head, summary, head)
+        # Short model names: the threshold's cut is in the bullets, not in every row.
+        for title in ("Threshold", "SVM", "Random forest", "MLP"):
+            self.assertIn('<th scope="row">{}</th>'.format(title), summary, title)
+            self.assertIn("<h4>{}</h4>".format(title), right, title)
+        self.assertNotIn("Threshold (HR_mean cut)", summary + right)
+        self.assertIn("Threshold cut: stress above HR_mean", left)
+        self.assertEqual(right.count('class="confusion"'), 4)
+        self.assertNotIn("Precision", block)             # the per-model tables are gone
+        per_session = block[block.index('class="session-table"'):block.index("How this is scored")]
+        self.assertIn('colspan="4" class="group">Share predicted stress', per_session)
+        for short in ("Threshold", "SVM", "RF", "MLP"):
+            self.assertIn('<th class="num">{}</th>'.format(short), per_session)
+        self.assertNotIn("table-scroll", per_session)
+        details = block[block.index('<details class="pending score-how">'):]
+        self.assertNotIn("<details open", block)
+        self.assertIn("No confidence interval is possible", details)
+        self.assertIn("Export session results", block)
+
+    def tiles(self, html):
+        block = score_block(html)
+        row = block[block.index('<dl class="tiles">'):block.index("</dl>", block.index('<dl class="tiles">'))]
+        return re.findall(r'<div class="(tile[^"]*)">\s*<dt class="tile-label">(.*?)</dt>\s*'
+                          r'<dd class="tile-value[^"]*">(.*?)(?:<span class="unit">.*?</span>)?</dd>\s*<dd class="tile-note">(.*?)</dd>', row, re.S)
+
+    def test_the_tiles_match_the_computed_scores(self):
+        self.enough_sessions()
+        html = self.page()
+        with patched_final():
+            result = sessions.score(self.person)
+        f1 = {title: m["macro_f1"] for title, m in result.results}
+        names = dict(final_models.MODEL_NAMES)
+        trained = sorted("{:.2f}".format(f1[names[k]]) for k in ("svm", "rf", "mlp"))
+        tiles = self.tiles(html)
+        self.assertEqual([label for _, label, _, _ in tiles],
+                         ["Labelled windows", "Simple rule", "Trained models", "Reliability"])
+        self.assertEqual(tiles[0][2], "{} / {}".format(result.counts["non_stress"], result.counts["stress"]))
+        self.assertEqual(tiles[1][2], "{:.2f}".format(f1[names["threshold"]]))
+        self.assertEqual(tiles[2][2], trained[0] if trained[0] == trained[-1]
+                         else "{}–{}".format(trained[0], trained[-1]))
+        self.assertIn("macro-F1", tiles[1][3])
+        # Tiles sit after the warning and before the summary table, inside the score block.
+        block = score_block(html)
+        self.assertLess(block.index("score-warning"), block.index('<dl class="tiles">'))
+        self.assertLess(block.index('<dl class="tiles">'), block.index('class="score-summary"'))
+        self.assertNotIn('class="tiles"', html.replace(block, ""))
+
+    def test_use_with_caution_exactly_when_out_of_distribution(self):
+        self.enough_sessions()
+        flagged = self.tiles(self.page())[3]                  # the stand-in range puts windows outside
+        self.assertEqual(flagged[:3], ("tile caution", "Reliability", "Use with caution"))
+        self.assertIn("than the lab data", flagged[3])
+        wide = {"min": -1000.0, "max": 1000.0, "mean": 70.0, "std": 10.0}
+        fine = self.tiles(self.page(fake_final(stats=wide)))
+        self.assertEqual(fine[3][:3], ("tile", "Reliability", "OK"))
+        self.assertEqual([c for c, _, _, _ in fine], ["tile"] * 4)
+
+    def test_counts_only_tiles_show_no_metric(self):
+        add(self.person, "rest", time(10, 0), 10)
+        add(self.person, "stress_task", time(11, 0), 10)
+        tiles = self.tiles(self.page())
+        self.assertIn("need 30 each", tiles[0][3])
+        self.assertEqual([v for _, _, v, _ in tiles[1:3]], ["–", "–"])
+        self.assertNotRegex(tiles[1][2] + tiles[2][2], r"\d")
+
+    def test_counts_only_keeps_the_layout_without_metrics(self):
+        add(self.person, "rest", time(10, 0), 10)
+        add(self.person, "stress_task", time(11, 0), 10)
+        block = score_block(self.page())
+        self.assertIn('<div class="score-grid counts-only">', block)
+        self.assertEqual(block.count('<div class="score-col">'), 1)
+        self.assertIn("Labelled windows: non-stress", block)
+        self.assertEqual(block.count("Metrics need at least 30 labelled windows per class"), 1)
+        self.assertIn('class="session-table"', block)
+        self.assertNotIn('class="score-summary"', block)
+        self.assertNotIn('class="confusion"', block)
+        self.assertNotIn("Confusion matrices", block)
+
+    def test_the_layout_styles_use_existing_tokens_and_stack_when_narrow(self):
+        path = os.path.join(settings.BASE_DIR, "static", "app.css")
+        with open(path, encoding="utf-8") as handle:
+            css = handle.read()
+        start = css.index("/* ---- sessions")
+        part = css[start:css.index("/* ---- people", start)]
+        # About 55/45, so the summary keeps every header on one line at 1440 px.
+        self.assertIn(".score-grid { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr)", part)
+        self.assertIn(".score-summary th, .score-summary td { white-space: nowrap;", part)
+        self.assertRegex(part, r"@media \(max-width: \d+px\) \{\s*\.score-grid \{ grid-template-columns: minmax\(0, 1fr\); \}")
+        self.assertNotRegex(part, r"#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(|--accent")
+        for token in set(re.findall(r"var\((--[\w-]+)\)", part)):
+            self.assertRegex(css, r"(?m)^\s*%s\s*:" % re.escape(token), token)
+
+    def test_how_to_run_a_session_is_one_closed_section_before_the_form(self):
+        html = self.page()
+        self.assertEqual(html.count('<details class="pending session-howto">'), 1)
+        self.assertNotIn('<details class="pending session-howto" open', html)
+        howto = html[html.index('<details class="pending session-howto">'):]
+        howto = howto[:howto.index("</details>")]
+        self.assertIn("<summary>How to run a session</summary>", howto)
+        for text in ("10 minutes of seated rest", "backwards aloud by 13", "Only on yourself",
+                     "Limits of these labels", "They are subjective", "The body lags behind the label"):
+            self.assertIn(text, howto, text)
+        self.assertNotIn('id="how-heading"', html)
+        order = [html.index(marker) for marker in (
+            'class="notice"', 'session-howto', 'id="form-heading"', 'id="list-heading"', 'id="score-heading"')]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_form_puts_five_fields_on_one_row_then_note_and_button(self):
+        html = self.page()
+        form = html[html.index('<form method="post" class="session-form"'):]
+        form = form[:form.index("</form>")]
+        names = re.findall(r'<div class="field field-(\w+)">', form)
+        self.assertEqual(names, ["date", "start_time", "end_time", "kind", "rating", "note"])
+        for name in names:                                  # a label for every control
+            self.assertRegex(form, r'<label for="id_%s">' % name)
+            self.assertRegex(form, r'id="id_%s"' % name)
+        self.assertIn("Stress rating (1-5, optional)", form)
+        self.assertLess(form.index("field-note"), form.index('<div class="form-submit">'))
+        css = open(os.path.join(settings.BASE_DIR, "static", "app.css"), encoding="utf-8").read()
+        self.assertIn(".session-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));", css)
+        self.assertIn(".session-form .field-note { grid-column: 1 / span 4; }", css)
+        self.assertRegex(css, r"@media \(max-width: 860px\) \{\s*\.session-form \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}")
+
+    def test_the_form_still_validates_and_shows_errors_by_its_fields(self):
+        url = reverse("people:sessions", args=["alpha"])
+        response = self.client.post(url, {"date": "2026-09-17", "start_time": "10:00",
+                                          "end_time": "09:00", "kind": "rest"})
+        html = response.content.decode()
+        self.assertIn('class="field-error', html)
+        self.assertIn("The end must be after the start.", html)
+        self.assertEqual(Session.objects.filter(person=self.person).count(), 0)
+
+    def test_the_session_list_is_compact_with_actions_on_one_line(self):
+        add(self.person, "rest", time(10, 0), 10)
+        add(self.person, "stress_task", time(11, 0), 10)
+        html = self.page()
+        listing = html[html.index('id="list-heading"'):html.index('id="score-heading"')]
+        intro = re.findall(r'<p class="muted small">(.*?)</p>', listing, re.S)
+        self.assertEqual(len(intro), 1)
+        self.assertNotIn("\n", intro[0].strip())
+        self.assertIn('<table class="session-list">', listing)
+        self.assertEqual(listing.count('<div class="row-actions">'), 2)
+        for actions in re.findall(r'<div class="row-actions">(.*?)</div>', listing, re.S):
+            self.assertIn(">Edit</a>", actions)
+            self.assertIn(">Delete</button>", actions)
+        css = open(os.path.join(settings.BASE_DIR, "static", "app.css"), encoding="utf-8").read()
+        self.assertIn(".row-actions { display: flex;", css)
+        self.assertIn(".session-list th, .session-list td { padding: var(--s1) var(--s2); white-space: normal; }", css)
 
     def test_add_edit_and_delete_through_the_page(self):
         url = reverse("people:sessions", args=["alpha"])
@@ -415,13 +669,12 @@ class NeverFitsOnSessionsTests(StaffTestCase):
                               if forbidden.search(line)]
         self.assertEqual(offenders, [])
 
-    def test_wesad_training_takes_no_data_argument(self):
-        import inspect
-        self.assertEqual(list(inspect.signature(wesad_binary.train).parameters), [])
+    def test_the_in_memory_training_path_is_gone(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("health.wesad_binary"))
 
-    @skipUnless(HAS_WESAD, "wearable-ml/results/features.csv is not present")
+    @skipUnless(HAVE_FINAL, "the frozen wearable-ml models are not present")
     def test_the_whole_sessions_flow_runs_with_every_fit_patched_to_raise(self):
-        wesad_binary.train()       # trained on WESAD before the guard goes up
         person = make_person("alpha", days=(DAY, DAY + timedelta(days=1)))
         add(person, "rest", time(10, 0), 20)
         add(person, "stress_task", time(10, 20), 20)
@@ -436,42 +689,3 @@ class NeverFitsOnSessionsTests(StaffTestCase):
             result = sessions.score(person)
         self.assertTrue(result.enough)
         self.assertEqual(result.n_wesad_subjects, 15)
-
-
-@skipUnless(HAS_WESAD, "wearable-ml/results/features.csv is not present")
-class MatchesTheDemoTests(TestCase):
-    """The in-memory binary model is the demo's: same rule, same SVM settings."""
-
-    def test_threshold_and_svm_settings_match_wearable_ml(self):
-        import pandas as pd
-
-        ml = settings.WEARABLE_ML_DIR
-        spec = importlib.util.spec_from_file_location(
-            "wearable_ml_demo_wesad_pin", os.path.join(ml, "demo", "demo_wesad.py"))
-        demo = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(demo)
-
-        table = pd.read_csv(WESAD_CSV, usecols=["label", "HR_mean"]).dropna()
-        self.assertEqual(wesad_binary.best_threshold(table["HR_mean"], table["label"] == 2),
-                         demo.best_threshold(table["HR_mean"], table["label"] == 2))
-
-        scripts = os.path.join(ml, "scripts")
-        before = set(sys.modules)
-        sys.path.insert(0, scripts)
-        try:
-            train_module = importlib.import_module("03_train_model")
-            theirs = train_module.build_models()["svm"].get_params()
-        finally:
-            sys.path.remove(scripts)
-            # Drop only that project's own top-level modules (features,
-            # project_config, 03_train_model), never a library's.
-            for name in set(sys.modules) - before:
-                path = getattr(sys.modules[name], "__file__", None) or ""
-                if os.path.abspath(path).startswith(os.path.abspath(scripts)):
-                    del sys.modules[name]
-        ours = wesad_binary.svm_template().get_params()
-        for key in ("classifier__kernel", "classifier__C", "classifier__gamma",
-                    "classifier__class_weight", "classifier__random_state"):
-            self.assertEqual(ours[key], theirs[key], key)
-        self.assertEqual([name for name, _ in ours["steps"]],
-                         [name for name, _ in theirs["steps"]])

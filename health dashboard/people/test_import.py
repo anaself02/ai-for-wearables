@@ -14,7 +14,7 @@ from django.urls import reverse
 from people.fitguard import fit_guard
 from people.models import HeartRateDay, Person, Recording
 from people.test_views import make_person
-from people.testing import hr_csv_bytes, utc_day_file, StaffTestCase
+from people.testing import hr_csv_bytes, make_emotibit_person, utc_day_file, StaffTestCase
 
 NOTICE = "Model trained on WESAD only; uploaded data is only scored."
 EMOTIBIT = ("EmotiBit import is not available yet: it needs a sample export from "
@@ -68,8 +68,9 @@ class FormTests(SpoolCase):
         self.assertIn("beats per minute", html)
         self.assertIn("Fitbit Air", html)
         self.assertIn(">Import data<", html)
-    def test_rahils_page_has_the_form_the_message_and_what_is_needed(self):
-        response = self.client.get(reverse("people:import_data", args=["rahil"]))
+    def test_an_emotibit_page_has_the_form_the_message_and_what_is_needed(self):
+        make_emotibit_person()
+        response = self.client.get(reverse("people:import_data", args=["emoti"]))
         html = " ".join(response.content.decode().split())
         self.assertIn('type="file"', html)
         self.assertIn(EMOTIBIT, html)
@@ -188,8 +189,9 @@ class BadInputTests(SpoolCase):
         self.assertContains(response, "only the Heart Rate folder")
         self.assertEqual(HeartRateDay.objects.count(), 0)
 
-    def test_rahil_cannot_upload_and_nothing_is_saved(self):
-        response = self.validate("rahil", [upload_file(date(2026, 7, 16))])
+    def test_an_emotibit_profile_cannot_upload_and_nothing_is_saved(self):
+        make_emotibit_person()
+        response = self.validate("emoti", [upload_file(date(2026, 7, 16))])
         html = " ".join(response.content.decode().split())
         self.assertIn(EMOTIBIT, html)
         self.assertIn("Nothing was read and nothing was saved", html)
