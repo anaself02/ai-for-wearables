@@ -13,8 +13,9 @@ data from **uploaded files**, and scores a chosen day with a model trained on th
 public **WESAD** dataset (15 subjects).
 
 - **Anas**: Fitbit Air, loaded from a Google Takeout export.
-- **Rahil**: EmotiBit; data expected after the mid-project presentation. He
-  exists as a profile with no data and an honest empty state.
+- **Rahil**: Fitbit Air too (migration `people.0007`, 2026-12-05), on the same
+  Takeout CSV adapter and import path as Anas. Until his files are imported his
+  pages show "No data uploaded yet." and no numbers.
 
 Nothing is live. There is no Google sign-in, API, or network access. Everything is
 behind an email-and-password login whose only job is to keep the two people's
@@ -31,7 +32,8 @@ profiles apart on one machine.
    path fits, tunes or saves a model on uploaded data. Guard tests
    (`people/fitguard.py`) patch every fit and save to raise while the upload and
    scoring flows run, and a source scan fails if an application module fits.
-3. **Refuse to overclaim.** The arousal result always carries a caveat in the same
+3. **Refuse to overclaim.** The day result (the "Days" tab; URLs still say
+   `/arousal/`) always carries a caveat in the same
    template branch as its headline (a test asserts it for every label), plus the
    out-of-distribution evidence, the device and the reading spacing. There is no
    ground truth for personal days, so no accuracy is claimed for them.
@@ -52,11 +54,14 @@ profiles apart on one machine.
   `health.arousal.window_features` (the one windowing implementation), labelled
   only when fully inside one session and starting >= 60 s after its start;
   primary score rest vs stress_task; >= 30 windows per class for a headline.
-- `health/wesad_binary.py` is the only dashboard module that fits, and only on
-  WESAD: `train()` takes no argument, reads `wearable-ml/results/features.csv`,
-  fits the binary SVM (demo defaults) in memory, and derives the majority class
-  and HR_mean threshold. Nothing is saved. `people/sessions.py` has no fit call;
-  tests scan it and run the whole flow under `fit_guard()`.
+- Nothing in the dashboard fits a model. Days and sessions are scored only with
+  the four frozen binary models of wearable-ml Amendment 8 (threshold, SVM, RF,
+  MLP; `wearable-ml/models/final/`), loaded read-only by `health/final_models.py`,
+  which refuses to score if any file's sha256 differs from the model card
+  (`FINAL_MODELS_DIR` setting). The old in-memory default SVC
+  (`health/wesad_binary.py`) and the 3-class `svm_hr_only.joblib` are no longer
+  used. `HR_slope` is bpm per second against the reading times (the earlier
+  per-reading slope was a unit bug). Tests run the flows under `fit_guard()`.
 - The score renders only inside the block that starts with its caveat (OOD
   share, device, spacing, no CIs, one person). Export: `Session 1..N`, minutes
   since the first session, no dates, no notes.
@@ -82,6 +87,21 @@ profiles apart on one machine.
   accounts (linked profile, pending claim, active, last login, filter, approve /
   reject / unlink actions). No password hashes, no heart-rate data, accounts cannot
   be created there. The first administrator is made with `createsuperuser`.
+- Profile management (`/admin/profiles/`, `people/views_profiles.py`, staff only,
+  in the app's own design rather than Django's admin skin): add a profile (name,
+  slug from the name, device reader, device label; unique name ignoring case and
+  unique slug) and delete one. The stock admin no longer adds or deletes profiles.
+  The owner or staff can delete one local day or all data (keeping the profile)
+  from the Import data page. `people/deletion.py` holds the rules: confirmation
+  page with counts and the name typed back, POST + CSRF only, a SQLite online
+  backup to `PROFILE_BACKUP_DIR` (`..\backups`) before anything goes, one
+  transaction, a JSON line in `AUDIT_LOG_PATH` (`audit.log`, account id only, no
+  email) written inside it, and the person's cached values cleared. The backup
+  refuses to run inside a transaction (SQLite's backup would wait forever on the
+  connection's own write lock), so its tests are TransactionTestCases.
+  Deleting one day re-packs the one or two UTC rows it touches; with several
+  device names on a row, the per-name counts are shared out proportionally (only
+  the names are ever shown).
 
 ## Stack and constraints
 
@@ -100,13 +120,17 @@ people/            who the data belongs to, and everything about their readings
   ingest.py        parse -> report -> dedupe -> store (command and page share it)
   spool.py         short-lived holding area between report and confirm
   repository.py    the only way to read readings; requires a Person
+  derived.py       cache of computed values (DerivedValue), keyed by readings, rules, code, models
+  session_upload.py  many labelled sessions from a CSV/Excel file: check, signed rows, confirm
+  deletion.py      delete a profile, all its data, or one local day: backup, transaction, audit
+  views_profiles.py  /admin/profiles/ (add, delete) and the data-delete confirmations
   links.py         approve / reject / unlink claims (the only writer of Person.owner)
   views.py         chooser, person pages, arousal; views_import.py: Import data tab
   xlsx.py          first sheet of a workbook -> the same CSV text, header-checked
   management/      import_heart_rate
 members/           signup, login, logout, waiting page, throttle, access rules, admin
   sessions.py      labelled sessions: local->UTC, coverage, labelling rule, grading, export
-health/            arousal.py: the WESAD model runner (and its tests); wesad_binary.py
+health/            arousal.py: day scoring; final_models.py: frozen-model loader; wesad_results.py: Model page data
 config/            settings, urls
 templates/         base.html, people/*, health/_chart_scripts.html
 static/            app.css, charts.js, theme.js
@@ -133,12 +157,22 @@ docs/              ETHICS_AND_PRIVACY.md, SESSIONS_PROTOCOL.md
 - A Takeout holds hundreds of unrelated files, some personal. The Fitbit reader
   accepts **by name** (`heart_rate_YYYY-MM-DD.csv`); everything else is skipped
   unopened. It refuses timestamps without a timezone rather than guessing.
-- Rahil's reader is a stub: any import shows "EmotiBit import is not available
+- The EmotiBit reader is a stub, no longer used by any seeded profile (tests use
+  a synthetic EmotiBit profile): any import shows "EmotiBit import is not available
   yet: it needs a sample export from Rahil." and saves nothing. Its docstring and
   his Import data page list what is needed from his export (layout, whether
   heart rate is present or only raw PPG, sampling rate, timestamp format and
   timezone, units, markers). Deriving heart rate from raw PPG would be a separate,
   declared decision.
+- **Computed values are cached** (`people/derived.py`, table `DerivedValue`): each
+  local day's summary and scorable-window count, each scored day, and the session
+  grade. The key is a sha256 of the packed readings and sources of every UTC day
+  involved, the timezone, the upper-case constants of `health.arousal` and
+  `people.sessions`, the source of the computing modules, and (for model output)
+  the verified model card. Any change recomputes; nothing is ever cleared by hand.
+  Values are stored as exact JSON; `people/test_derived.py` checks cached equals
+  fresh. Test stand-in models are never cached. Frozen-file hashes are memoised
+  per (size, mtime, ctime), and `config/wsgi.py` warms the models at start-up.
 
 ## The arousal model
 

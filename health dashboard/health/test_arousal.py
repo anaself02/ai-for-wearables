@@ -1,4 +1,4 @@
-"""Tests for the arousal assessment: the WESAD model applied to one person's day.
+"""Tests for the day assessment: the four frozen WESAD models applied to one day.
 
 Four properties matter here, and each is worth stating plainly because each
 protects something that would otherwise fail quietly:
@@ -16,16 +16,17 @@ protects something that would otherwise fail quietly:
      that says so.
 
   3. The feature computation matches the training project. `basic_features`
-     here is a reimplementation of the one in wearable-ml/scripts/features.py;
-     a golden-value test pins the two together so a drift fails here rather
-     than silently changing predictions.
+     here is a reimplementation of per_second_features in
+     wearable-ml/eval/resolution.py (the R2 table the frozen models were fitted
+     on); a golden-value test pins the two together so a drift fails here
+     rather than silently changing predictions.
 
   4. Nothing learns from the data being scored. The models were fitted on WESAD
      only; the end-to-end test below runs the real model under a guard that
      makes every fit and save raise.
 
-Except for the one end-to-end test, nothing here loads the real model. Every
-reading is synthetic.
+Except for the one end-to-end test, nothing here loads the real models (stand-ins
+come from health.test_final_models). Every reading is synthetic.
 """
 
 import hashlib
@@ -37,7 +38,8 @@ from unittest import mock
 from django.conf import settings
 from django.test import TestCase, override_settings
 
-from health import arousal
+from health import arousal, final_models
+from health.test_final_models import fake_final, patched_final
 from people import ingest, repository
 from people.fitguard import fit_guard
 from people.models import Person
@@ -46,31 +48,19 @@ from people.testing import hr_csv_bytes, utc_day_file
 
 DAY = date(2026, 9, 18)
 
-# The five features the heart-rate-only model consumes, in fitted order.
+# The five features the frozen models consume, in fitted order.
 FEATURE_NAMES = ["HR_mean", "HR_std", "HR_min", "HR_max", "HR_slope"]
 
-# A stand-in for models/hr_training_distribution.json.
+# A stand-in for the training_distribution of the model card.
 DISTRIBUTION = {
-    "n_windows": 1015,
     "features": {
-        "HR_mean": {"mean": 76.7, "std": 11.6, "min": 52.4, "median": 75.0, "max": 131.4},
-        "HR_std": {"mean": 11.2, "std": 5.3, "min": 1.5, "median": 10.4, "max": 31.9},
-        "HR_min": {"mean": 55.8, "std": 9.0, "min": 40.0, "median": 55.7, "max": 112.9},
-        "HR_max": {"mean": 106.2, "std": 19.5, "min": 57.3, "median": 103.8, "max": 147.7},
-        "HR_slope": {"mean": 0.0, "std": 0.25, "min": -2.0, "median": 0.0, "max": 2.6},
+        "HR_mean": {"mean": 76.7, "std": 11.6, "min": 52.4, "max": 131.4},
+        "HR_std": {"mean": 11.2, "std": 5.3, "min": 1.5, "max": 31.9},
+        "HR_min": {"mean": 55.8, "std": 9.0, "min": 40.0, "max": 112.9},
+        "HR_max": {"mean": 106.2, "std": 19.5, "min": 57.3, "max": 147.7},
+        "HR_slope": {"mean": 0.0, "std": 0.25, "min": -2.0, "max": 2.6},
     },
 }
-
-
-def fake_model(predicted_class=2):
-    """A stand-in for the scikit-learn pipeline: one class for every window."""
-    model = mock.MagicMock()
-    model.predict.side_effect = lambda frame: [predicted_class] * len(frame)
-    return model
-
-
-def fake_artifacts(model=None):
-    return (model or fake_model(), FEATURE_NAMES, DISTRIBUTION)
 
 
 def make_person(slug="subject", days=(date(2026, 9, 17), date(2026, 9, 18)),
@@ -102,60 +92,72 @@ class BasicFeaturesTests(TestCase):
     def test_matches_training_implementation_on_known_values(self):
         # Golden values, produced by the training implementation itself:
         #
-        #   wearable-ml/.venv/Scripts/python.exe -c \
-        #     "import features; print(features.basic_features(
-        #        [60.,62.,61.,65.,64.,63.,70.,68.], fs=1.0))"
+        #   wearable-ml/.venv/Scripts/python.exe -c "from eval import resolution as r; \
+        #     print(r.per_second_features([0.,2.,3.,6.,8.,9.,12.,15.],
+        #                                 [60.,62.,61.,65.,64.,63.,70.,68.]))"
         #
         # Regenerate them that way if the training code legitimately changes.
-        # If they stop matching without that, the two implementations have
-        # drifted and predictions on uploaded data no longer mean what the
-        # training scores say they mean.
-        #
-        # Note std is the population standard deviation (numpy's default,
-        # ddof=0), not the sample one - which is the sort of difference this
-        # test exists to catch.
+        # std is the population standard deviation (ddof=0), and the slope is
+        # in bpm PER SECOND against the timestamps - the per-reading slope this
+        # replaced (Amendment 8) would give 1.202 here.
+        times = [0.0, 2.0, 3.0, 6.0, 8.0, 9.0, 12.0, 15.0]
         values = [60.0, 62.0, 61.0, 65.0, 64.0, 63.0, 70.0, 68.0]
-        result = arousal.basic_features(values)
+        result = arousal.basic_features(values, times)
 
         self.assertAlmostEqual(result["mean"], 64.125, places=10)
         self.assertAlmostEqual(result["std"], 3.2185982973959333, places=10)
         self.assertAlmostEqual(result["min"], 60.0, places=10)
         self.assertAlmostEqual(result["max"], 70.0, places=10)
-        self.assertAlmostEqual(result["slope"], 1.20238095238095, places=10)
+        self.assertAlmostEqual(result["slope"], 0.5902636916835673, places=10)
+
+    def test_the_slope_is_per_second_not_per_reading(self):
+        # +1 bpm per reading, readings 3 s apart: 1/3 bpm per second.
+        result = arousal.basic_features([60.0, 61.0, 62.0, 63.0], [0.0, 3.0, 6.0, 9.0])
+        self.assertAlmostEqual(result["slope"], 1.0 / 3.0, places=12)
+
+    def test_window_features_fit_the_slope_against_reading_times(self):
+        import numpy as np
+        epochs = np.array([1000, 1003, 1006, 1009, 1012, 1015, 1018, 1021, 1024, 1027], dtype="int64")
+        bpm = 60.0 + (epochs - 1000) / 3.0
+        rows, kept, sizes = arousal.window_features(epochs, bpm, [1000])
+        self.assertEqual((kept, sizes), ([1000], [10]))
+        self.assertAlmostEqual(rows[0]["HR_slope"], 1.0 / 3.0, places=12)
 
     def test_slope_is_zero_for_a_single_reading(self):
-        self.assertEqual(arousal.basic_features([70.0])["slope"], 0.0)
+        self.assertEqual(arousal.basic_features([70.0], [0.0])["slope"], 0.0)
 
-    def test_empty_input_is_rejected(self):
+    def test_empty_or_mismatched_input_is_rejected(self):
         with self.assertRaises(ValueError):
-            arousal.basic_features([])
+            arousal.basic_features([], [])
+        with self.assertRaises(ValueError):
+            arousal.basic_features([60.0, 61.0], [0.0])
 
 
 class AssessmentConstructionTests(TestCase):
     """Property 1, enforced in the data model rather than by convention."""
 
+    SHARES = {"threshold": 0.4, "svm": 0.3, "rf": 0.2, "mlp": 0.1}
+
+    def predicted(self, share_outside):
+        return arousal.Assessment.predicted(
+            day=DAY, shares=self.SHARES, waking_shares=self.SHARES,
+            n_windows=10, n_waking_windows=10, mean_bpm=62.0,
+            ood_rows=[{"feature": "HR_std", "share_outside": share_outside,
+                       "median_shift": -1.85}])
+
     def test_a_prediction_cannot_be_built_without_its_caveat_evidence(self):
         with self.assertRaises(ValueError):
             arousal.Assessment.predicted(
-                day=DAY, dominant=2, shares={2: 1.0}, waking_shares={2: 1.0},
-                n_windows=10, n_waking_windows=10, mean_bpm=62.0,
-                ood_rows=[],
-            )
+                day=DAY, shares=self.SHARES, waking_shares=self.SHARES,
+                n_windows=10, n_waking_windows=10, mean_bpm=62.0, ood_rows=[])
 
     def test_a_prediction_always_carries_a_caveat_and_low_confidence(self):
-        assessment = arousal.Assessment.predicted(
-            day=DAY, dominant=2, shares={2: 1.0}, waking_shares={2: 1.0},
-            n_windows=10, n_waking_windows=10, mean_bpm=62.0,
-            ood_rows=[{"feature": "HR_std", "share_outside": 0.52,
-                       "median_shift": -1.85}],
-        )
-
+        assessment = self.predicted(0.52)
         self.assertTrue(assessment.caveat)
         self.assertIn("not a clinical or validated measure", assessment.caveat)
         self.assertEqual(assessment.confidence, "low confidence")
-        # The plain-language label, never the raw class name.
-        self.assertEqual(assessment.headline, "Elevated arousal signal")
-        self.assertNotIn("stress", assessment.headline.lower())
+        self.assertEqual(assessment.headline, arousal.HEADLINE)
+        self.assertEqual(assessment.shares, self.SHARES)
 
     def test_unavailable_carries_a_reason_and_no_headline(self):
         assessment = arousal.Assessment.unavailable(DAY, "no model")
@@ -165,22 +167,24 @@ class AssessmentConstructionTests(TestCase):
         self.assertEqual(assessment.caveat, "")
 
 
-class NotesTests(TestCase):
-    """The pre-declared 3-class display rules, printed with every label."""
+class OutOfDistributionRuleTests(TestCase):
+    """Amendment 8: 25% or more of the windows outside -> flagged, not interpretable."""
 
-    def test_a_dominant_amusement_day_gets_the_plain_notes(self):
-        notes = " ".join(arousal.notes_for({1: 0.2, 2: 0.05, 3: 0.75}, 0.4))
+    def test_at_the_flag_share_the_day_is_flagged_not_interpretable(self):
+        flagged = AssessmentConstructionTests.predicted(AssessmentConstructionTests(), 0.25)
+        self.assertTrue(flagged.out_of_distribution)
+        notes = " ".join(flagged.notes)
         self.assertIn("OUT OF DISTRIBUTION", notes)
-        self.assertIn("DEGENERATE", notes)
-        self.assertIn("cannot separate amusement from baseline", notes)
         self.assertIn("NOT interpretable", notes)
 
-    def test_an_ordinary_in_range_day_gets_no_warning_notes(self):
-        self.assertEqual(arousal.notes_for({1: 0.5, 2: 0.3, 3: 0.2}, 0.05), [])
+    def test_just_below_the_flag_share_there_is_no_flag(self):
+        below = AssessmentConstructionTests.predicted(AssessmentConstructionTests(), 0.249)
+        self.assertFalse(below.out_of_distribution)
+        self.assertEqual(below.notes, [])
+        self.assertEqual(arousal.notes_for(0.1), [])
 
     def test_the_thresholds_are_the_predeclared_ones(self):
         self.assertEqual(arousal.OOD_FLAG_SHARE, 0.25)
-        self.assertEqual(arousal.DOMINANT_CLASS_SHARE, 0.60)
         self.assertEqual(arousal.MIN_WINDOWS_TO_SCORE, 60)
 
 
@@ -191,21 +195,31 @@ class AssessTests(TestCase):
     def setUpTestData(cls):
         cls.person = make_person()
 
-    def assess(self, person=None, day=DAY, artifacts=None):
-        with mock.patch.object(arousal, "load_artifacts",
-                               return_value=artifacts or fake_artifacts()):
+    def assess(self, person=None, day=DAY, final=None):
+        with patched_final(final):
             return arousal.assess(person or self.person, day)
 
-    def test_predicts_from_a_full_local_day_of_readings(self):
+    def test_all_four_models_score_a_full_local_day(self):
         assessment = self.assess(day=date(2026, 9, 17))
 
         self.assertTrue(assessment.available)
-        self.assertEqual(assessment.headline, "Elevated arousal signal")
+        self.assertEqual(assessment.headline, arousal.HEADLINE)
+        self.assertEqual(list(assessment.shares), final_models.MODEL_KEYS)
+        self.assertEqual(list(assessment.waking_shares), final_models.MODEL_KEYS)
+        for share in assessment.shares.values():
+            self.assertTrue(0.0 <= share <= 1.0)
         self.assertEqual(assessment.n_windows, 2879)       # 24 h, 60 s / 30 s step
         self.assertEqual(assessment.n_waking_windows, 1800)  # 08:00-23:00 local
         self.assertEqual(len(assessment.ood_rows), len(FEATURE_NAMES))
         self.assertTrue(assessment.caveat)
-        self.assertTrue(assessment.notes)
+
+    def test_the_shares_are_each_models_own(self):
+        # The stand-ins call stress above different HR_mean cuts, so a model
+        # with a lower cut must call at least as many windows stress.
+        shares = self.assess(day=date(2026, 9, 17)).shares
+        self.assertGreaterEqual(shares["threshold"], shares["mlp"])
+        self.assertGreaterEqual(shares["mlp"], shares["svm"])
+        self.assertGreaterEqual(shares["svm"], shares["rf"])
 
     def test_the_result_carries_device_spacing_and_timezone(self):
         assessment = self.assess(day=date(2026, 9, 17))
@@ -214,44 +228,34 @@ class AssessTests(TestCase):
         self.assertEqual(assessment.n_readings, 28800)
         self.assertEqual(assessment.timezone, "America/Toronto")
         self.assertEqual(assessment.median_values_per_window, 20.0)
-        self.assertAlmostEqual(assessment.wesad_values_per_window, 76.7)
+        self.assertAlmostEqual(assessment.wesad_values_per_window, 20.0)
 
     def test_features_are_passed_in_the_fitted_column_order(self):
         # Feeding the right five numbers in the wrong order raises nothing -
         # it just returns a different answer - so the order is asserted.
-        model = fake_model()
-        self.assess(day=date(2026, 9, 17), artifacts=fake_artifacts(model))
-        frame = model.predict.call_args[0][0]
-        self.assertEqual(list(frame.columns), FEATURE_NAMES)
+        final = fake_final()
+        self.assess(day=date(2026, 9, 17), final=final)
+        for key in ("svm", "rf", "mlp"):
+            self.assertEqual(final.models[key].columns_seen, FEATURE_NAMES, key)
 
     def test_a_person_is_required(self):
         for bad in ("subject", None, 1):
             with self.assertRaises(TypeError):
                 arousal.assess(bad, DAY)
 
-    def test_missing_model_file_degrades_with_a_readable_reason(self):
-        with override_settings(WEARABLE_ML_DIR="/nonexistent/wearable-ml"):
+    def test_missing_model_files_degrade_with_a_readable_reason(self):
+        with override_settings(FINAL_MODELS_DIR="/nonexistent/models/final"):
             assessment = arousal.assess(self.person, date(2026, 9, 17))
         self.assertFalse(assessment.available)
-        self.assertIn("No trained model", assessment.reason)
+        self.assertIn("frozen model card was not found", assessment.reason)
 
-    def test_uninstalled_ml_stack_degrades_with_a_readable_reason(self):
-        with mock.patch.object(
-                arousal, "load_artifacts",
-                side_effect=arousal.ArousalUnavailable(
-                    "scikit-learn is not installed in this environment")):
+    def test_an_altered_model_file_refuses_to_score(self):
+        with mock.patch.object(final_models, "load", side_effect=final_models.FinalModelsUnavailable(
+                "Frozen model file svm.joblib does not match its model card")):
             assessment = arousal.assess(self.person, date(2026, 9, 17))
         self.assertFalse(assessment.available)
-        self.assertIn("scikit-learn is not installed", assessment.reason)
-
-    def test_wrong_sklearn_version_refuses_rather_than_migrating(self):
-        with mock.patch.object(arousal, "_read_json", return_value={
-                "feature_names_in_order": FEATURE_NAMES}), \
-             mock.patch("os.path.exists", return_value=True), \
-             mock.patch("sklearn.__version__", "1.9.9"):
-            assessment = arousal.assess(self.person, date(2026, 9, 17))
-        self.assertFalse(assessment.available)
-        self.assertIn("Refusing to load", assessment.reason)
+        self.assertIn("does not match its model card", assessment.reason)
+        self.assertEqual(assessment.shares, {})
 
     def test_a_day_with_no_readings_degrades_with_a_readable_reason(self):
         assessment = self.assess(day=date(2026, 1, 1))
@@ -272,10 +276,9 @@ class AssessTests(TestCase):
         self.assertIn("Not enough heart-rate data", assessment.reason)
 
     def test_an_unforeseen_error_degrades_instead_of_raising(self):
-        exploding = mock.MagicMock()
-        exploding.predict.side_effect = RuntimeError("kaboom")
-        assessment = self.assess(day=date(2026, 9, 17),
-                                 artifacts=fake_artifacts(exploding))
+        final = fake_final()
+        final.models["svm"].explode = True
+        assessment = self.assess(day=date(2026, 9, 17), final=final)
         self.assertFalse(assessment.available)
         self.assertIn("kaboom", assessment.reason)
 
@@ -328,7 +331,7 @@ class OutOfDistributionTests(TestCase):
         self.assertLess(by_feature["HR_std"]["median_shift"], -2.0)
 
 
-MODELS_DIR = os.path.join(settings.WEARABLE_ML_DIR, "models")
+MODELS_DIR = settings.FINAL_MODELS_DIR
 
 
 def fingerprint(directory):
@@ -342,19 +345,19 @@ def fingerprint(directory):
     return result
 
 
-@unittest.skipUnless(os.path.exists(os.path.join(MODELS_DIR, "svm_hr_only.joblib")),
-                     "the wearable-ml model files are not present")
+@unittest.skipUnless(os.path.exists(os.path.join(MODELS_DIR, "model_card.json")),
+                     "the frozen wearable-ml model files are not present")
 class RealModelEndToEndTests(TestCase):
-    """Property 4: the real WESAD-trained model scores a day and learns nothing."""
+    """Property 4: the real frozen models score a day and learn nothing."""
 
-    def test_the_real_model_scores_a_day_under_the_no_fit_guard_and_is_untouched(self):
+    def test_the_real_models_score_a_day_under_the_no_fit_guard_and_are_untouched(self):
         person = make_person("real")
         before = fingerprint(MODELS_DIR)
         with fit_guard():
             assessment = arousal.assess(person, date(2026, 9, 17))
         self.assertTrue(assessment.available, assessment.reason)
         self.assertEqual(assessment.n_windows, 2879)
-        self.assertEqual(sum(assessment.shares.values()), 1.0)
+        self.assertEqual(list(assessment.shares), final_models.MODEL_KEYS)
         self.assertTrue(assessment.caveat)
         self.assertEqual(fingerprint(MODELS_DIR), before,
                          "scoring must not modify any file in the model folder")

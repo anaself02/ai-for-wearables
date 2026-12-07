@@ -1,7 +1,7 @@
 """The arousal page: a chosen day, the caveat in the same branch, and no mixing.
 
-Models are stand-ins (one class for every window) except in the end-to-end test
-in health/test_arousal.py. Every reading is synthetic.
+Models are stand-ins (health.test_final_models.fake_final) except in the
+end-to-end tests in health/.  Every reading is synthetic.
 """
 
 import re
@@ -13,81 +13,151 @@ from django.urls import reverse
 
 from people.testing import StaffTestCase
 
-from health import arousal
-from health.test_arousal import (FEATURE_NAMES, fake_artifacts, fake_model,
-                                 make_person, make_short_person)
+from health import arousal, day_summary, final_models
+from health.test_arousal import make_person, make_short_person
+from health.test_final_models import patched_final
 from people.fitguard import fit_guard
 from people.models import Person
 from people.test_views import AWAITING, make_person as make_marked_person
 
-NOTICE = "Model trained on WESAD only; uploaded data is only scored."
+NOTICE = "Models trained on WESAD only; uploaded data is only scored."
+TITLES = [title for _, title in final_models.MODEL_NAMES]
 
 
-def patched(model=None):
-    return mock.patch.object(arousal, "load_artifacts",
-                             return_value=fake_artifacts(model))
+def patched():
+    return patched_final()
+
+
+TILES = '<dl class="tiles">'
 
 
 def result_block(html):
-    """The one block that holds headline, caveat, notes and the methodology link."""
-    start = html.index('<div class="insight dir-neutral">')
-    end = html.index("What measured this day")
+    """The one block that holds the tiles and the caveat under them, the timeline,
+    the model table and Details (with the full caveat, the notes and the Model link)."""
+    start = html.index('<section class="day-result"')
+    end = html.index("</section>", start)
     return html[start:end]
 
 
 class CaveatInTheSameBranchTests(StaffTestCase):
-    """Property 1: no label is ever printed without its caveat beside it."""
+    """Property 1: no score is ever printed without its caveat beside it."""
 
     @classmethod
     def setUpTestData(cls):
         cls.person = make_person()
 
-    def get(self, **params):
-        return self.client.get(reverse("people:arousal", args=[self.person.slug]), params)
+    def get(self, person=None, **params):
+        return self.client.get(reverse("people:arousal", args=[(person or self.person).slug]), params)
 
-    def test_for_every_possible_label_the_caveat_and_link_share_its_block(self):
-        for label, (headline, _) in arousal.CLASS_WORDING.items():
-            with patched(fake_model(label)):
-                html = self.get().content.decode()
-            block = result_block(html)
-            self.assertIn(headline, block, label)
-            self.assertIn("not a clinical or validated measure", block, label)
-            self.assertIn("low confidence", block, label)
-            self.assertIn(reverse("people:arousal_methodology", args=[self.person.slug]),
-                          block, label)
-            self.assertLess(block.index(headline),
-                            block.index("not a clinical or validated measure"), label)
-
-    def test_the_page_never_shows_a_headline_outside_that_block(self):
+    def test_every_models_share_shares_the_block_with_the_caveat_and_link(self):
         with patched():
             html = self.get().content.decode()
-        for headline, _ in arousal.CLASS_WORDING.values():
-            self.assertEqual(html.count(headline), html[:].count(headline))
-            self.assertEqual(result_block(html).count(headline), html.count(headline))
+        block = result_block(html)
+        # The plain caveat follows the tiles directly, before the timeline.
+        after = block[block.index("</dl>", block.index(TILES)):]
+        self.assertLess(after.index(day_summary.CAVEAT_LINE), after.index('class="timeline"'))
+        self.assertIn("not a clinical or validated measure", block)     # full caveat, Details
+        self.assertIn(reverse("people:model", args=[self.person.slug]), block)
+        for title in TITLES:                                             # Details table
+            self.assertIn("<td>{}</td>".format(title), block, title)
+        for name in ("SVM", "Random forest", "Neural network (MLP)"):    # plain table
+            self.assertIn("<td>{}</td>".format(name), block, name)
+        self.assertNotIn("low confidence</span>", html)                  # no badge
 
-    def test_an_unavailable_result_shows_a_reason_and_no_label(self):
-        with mock.patch.object(arousal, "load_artifacts",
-                               side_effect=arousal.ArousalUnavailable("no model today")):
+    def test_the_page_never_shows_a_score_outside_that_block(self):
+        with patched():
+            html = self.get().content.decode()
+        outside = html.replace(result_block(html), "")
+        for marker in (TILES, 'class="day-models"', 'class="tl-flag"', 'class="tile-value', day_summary.CAVEAT_LINE):
+            self.assertNotIn(marker, outside, marker)
+        for title in TITLES:
+            self.assertNotIn("<td>{}</td>".format(title), outside, title)
+
+    def test_an_unavailable_result_shows_a_reason_and_no_score(self):
+        with mock.patch.object(final_models, "load",
+                               side_effect=final_models.FinalModelsUnavailable("no model today")):
             html = self.get().content.decode()
         self.assertIn("No assessment available", html)
         self.assertIn("no model today", html)
-        for headline, _ in arousal.CLASS_WORDING.values():
-            self.assertNotIn(headline, html)
+        for marker in (TILES, 'class="day-models"', 'class="tl-flag"', 'class="tile-value', day_summary.CAVEAT_LINE):
+            self.assertNotIn(marker, html, marker)
+        for title in TITLES:
+            self.assertNotIn("<td>{}</td>".format(title), html)
 
-    def test_out_of_distribution_and_degenerate_notes_travel_with_the_label(self):
+    def test_an_out_of_distribution_day_is_flagged_beside_its_shares(self):
         flat = make_person("flat", spread=0)      # constant bpm: HR_std is 0, below training
-        with patched(fake_model(3)):              # every window labelled amusement-like
-            html = self.client.get(reverse("people:arousal", args=[flat.slug])
-                                   ).content.decode()
+        with patched():
+            html = self.get(flat).content.decode()
         block = result_block(html)
         self.assertIn("OUT OF DISTRIBUTION", block)
-        self.assertIn("DEGENERATE", block)
-        self.assertIn("cannot separate amusement from baseline", block)
         self.assertIn("NOT interpretable", block)
-        # Out of distribution AND degenerate: no amusement-like headline, caveats kept.
-        self.assertIn(arousal.NO_RESULT[0], block)
         self.assertIn("not a clinical or validated measure", block)
-        self.assertNotIn("Light arousal signal", html)
+        for title in TITLES:
+            self.assertIn("<td>{}</td>".format(title), block)
+
+    def test_an_in_range_day_carries_no_flag(self):
+        with patched_final(__import__("health.test_final_models", fromlist=["fake_final"]).fake_final(
+                stats={"min": -1000.0, "max": 1000.0, "mean": 70.0, "std": 10.0})):
+            html = self.get().content.decode()
+        self.assertNotIn("OUT OF DISTRIBUTION", html)
+        self.assertNotIn("NOT interpretable", html)
+        self.assertIn("not a clinical or validated measure", result_block(html))
+
+
+def tile_html(html):
+    """[(class, label, value, note)] of the tile row in the result block."""
+    block = result_block(html)
+    row = block[block.index(TILES):block.index("</dl>", block.index(TILES))]
+    return re.findall(r'<div class="(tile[^"]*)">\s*<dt class="tile-label">(.*?)</dt>\s*'
+                      r'<dd class="tile-value[^"]*">(.*?)(?:<span class="unit">.*?</span>)?</dd>\s*<dd class="tile-note">(.*?)</dd>', row, re.S)
+
+
+class TileTests(StaffTestCase):
+    """The tiles on the page are the ones day_summary computes from the assessment."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.person = make_person()
+
+    def tiles(self, final=None, date="2026-09-17"):
+        from health.test_final_models import fake_final
+        with patched_final(final or fake_final()):
+            response = self.client.get(reverse("people:arousal", args=[self.person.slug]), {"date": date})
+        return response, tile_html(response.content.decode())
+
+    def wide(self):
+        from health.test_final_models import fake_final
+        return fake_final(stats={"min": -1000.0, "max": 1000.0, "mean": 70.0, "std": 10.0})
+
+    def test_the_tiles_print_the_computed_values(self):
+        from django.utils.html import escape
+        response, tiles = self.tiles()
+        computed = day_summary.tiles(response.context["assessment"], self.person.timezone)
+        self.assertEqual(len(tiles), 4)
+        for (_, label, value, note), t in zip(tiles, computed):
+            self.assertEqual((label, value, note), (t["label"], escape(t["value"]), escape(t["note"])))
+        self.assertEqual([label for _, label, _, _ in tiles],
+                         ["Simple rule", "Trained models", "Recorded", "Reliability"])
+        self.assertNotRegex(" ".join(v for _, _, v, _ in tiles), r"\d\.\d")    # whole numbers only
+
+    def test_use_with_caution_exactly_when_partial_or_out_of_range(self):
+        _, complete_in_range = self.tiles(final=self.wide())
+        self.assertEqual(complete_in_range[3][:3], ("tile", "Reliability", "OK"))
+        self.assertEqual([c for c, _, _, _ in complete_in_range], ["tile"] * 4)
+        _, out_of_range = self.tiles()                             # stand-in range is narrow
+        self.assertEqual(out_of_range[3][:3], ("tile caution", "Reliability", "Use with caution"))
+        _, partial = self.tiles(final=self.wide(), date="2026-09-16")   # only the evening hours
+        self.assertEqual(partial[3][:3], ("tile caution", "Reliability", "Use with caution"))
+        self.assertRegex(partial[3][3], r"^only \d+ h recorded$")
+        self.assertEqual(partial[2][3], "partial day")
+        for tiles in (complete_in_range, out_of_range, partial):     # only Reliability can warn
+            self.assertEqual([c for c, _, _, _ in tiles[:3]], ["tile"] * 3)
+
+    def test_the_old_text_card_is_gone(self):
+        with patched_final(self.wide()):
+            html = self.client.get(reverse("people:arousal", args=[self.person.slug])).content.decode()
+        for gone in ('class="day-summary"', "looked like stress", "Not reliable"):
+            self.assertNotIn(gone, html, gone)
 
 
 class ChoosingADayTests(StaffTestCase):
@@ -130,7 +200,7 @@ class ChoosingADayTests(StaffTestCase):
         response = self.get(date="2026-01-01")
         self.assertContains(response, "No assessment available")
         self.assertContains(response, "No heart-rate readings")
-        self.assertNotContains(response, "Elevated arousal signal")
+        self.assertNotContains(response, TILES)
 
     def test_the_arousal_page_is_not_cacheable(self):
         self.assertIn("no-store", self.get()["Cache-Control"])
@@ -147,8 +217,9 @@ class DeviceAndSpacingTests(StaffTestCase):
         self.assertIn("Subject", html)
         self.assertIn("Fitbit Air", html)
         self.assertIn("median 3.0 s", html)
-        self.assertIn("Resolution mismatch", html)
-        self.assertIn("one heart-rate value per heartbeat", html)
+        self.assertIn("Resolution", html)
+        self.assertIn("averaged into 3 s bins", html)
+        self.assertIn("slope here is also fitted per second", html)
         self.assertIn("each already smoothed by the device", html)
 
     def test_the_page_says_models_are_wesad_only_and_data_is_only_scored(self):
@@ -166,7 +237,7 @@ class OnlyDaysWithEnoughDataTests(StaffTestCase):
             response = self.client.get(reverse("people:arousal", args=[short.slug]))
         self.assertTrue(response.context["no_scorable_day"])
         self.assertContains(response, "No day has enough data to score")
-        self.assertNotContains(response, "Elevated arousal signal")
+        self.assertNotContains(response, TILES)
 
     def test_a_short_day_chosen_explicitly_explains_why_it_cannot_be_scored(self):
         short = make_short_person(minutes=10)
@@ -206,7 +277,7 @@ class IsolationTests(StaffTestCase):
             response = self.client.get(reverse("people:arousal", args=["alpha"]),
                                        {"date": "2026-08-01"})     # Beta's day
         self.assertContains(response, "No heart-rate readings")
-        self.assertNotContains(response, "Elevated arousal signal")
+        self.assertNotContains(response, TILES)
 
     def test_the_arousal_tab_is_in_every_persons_bar(self):
         for slug in ("alpha", "beta", "anas", "rahil"):
@@ -221,6 +292,7 @@ class EmptyStateTests(StaffTestCase):
         with patched() as loaded:
             response = self.client.get(reverse("people:arousal", args=["rahil"]))
         self.assertContains(response, AWAITING)
+        self.assertNotContains(response, "Expected after the mid-project")
         self.assertContains(response, NOTICE)
         self.assertNotContains(response, "Score this day")
         self.assertNotContains(response, "<table")
@@ -230,36 +302,6 @@ class EmptyStateTests(StaffTestCase):
         response = self.client.get(reverse("people:arousal", args=["anas"]))
         self.assertContains(response, "No data uploaded yet.")
         self.assertNotContains(response, "Expected after the mid-project")
-
-
-class MethodologyPageTests(StaffTestCase):
-    def card(self):
-        return {"honest_summary": "A demonstration, not a validated detector.",
-                "algorithm": "SVM", "trained_on": {"dataset": "WESAD", "signals": "hr",
-                                                   "n_windows": 1015, "window_seconds": 60,
-                                                   "n_subjects": 15},
-                "classes": {"1": "baseline"}, "validation": "LOSO",
-                "scores": {"hr_only": {"svm": {"accuracy": 0.5, "f1_macro": 0.4}}},
-                "always_guess_largest_class": {"accuracy": 0.5, "f1_macro": 0.2},
-                "limitations": ["Only laboratory stress."]}
-
-    def test_it_renders_the_model_card_and_names_the_person(self):
-        with mock.patch.object(arousal, "load_model_card", return_value=self.card()):
-            response = self.client.get(
-                reverse("people:arousal_methodology", args=["anas"]))
-        self.assertContains(response, "A demonstration, not a validated detector.")
-        self.assertContains(response, "Only laboratory stress.")
-        self.assertContains(response, NOTICE)
-        self.assertContains(response, 'class="person-badge"')
-        self.assertIn("no confidence interval", " ".join(response.content.decode().split()))
-
-    def test_it_survives_a_missing_model_card(self):
-        with mock.patch.object(arousal, "load_model_card", return_value=None):
-            response = self.client.get(
-                reverse("people:arousal_methodology", args=["anas"]))
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("cannot describe the model honestly",
-                      " ".join(response.content.decode().split()))
 
 
 class NeverTrainsOnTheDayTests(StaffTestCase):
@@ -324,7 +366,9 @@ class CompleteAndPartialDayTests(StaffTestCase):
     def test_a_chosen_partial_day_carries_the_note_beside_its_headline(self):
         html = self.get(date="2026-09-16").content.decode()
         block = result_block(html)
-        self.assertIn("Elevated arousal signal", block)
+        self.assertIn(TILES, block)
+        self.assertIn("Use with caution", block)
+        self.assertIn("partial day", block)
         self.assertIn("This day is PARTIAL", block)
         self.assertIn("not a clinical or validated measure", block)
         self.assertEqual(html.count("This day is PARTIAL"), 1)

@@ -203,7 +203,11 @@ def daily_summaries(person, days=None):
     if days is not None:
         cutoff = available[-1] - timedelta(days=days - 1)
         available = [d for d in available if d >= cutoff]
-    return [s for s in (summarise_local_day(person, d) for d in available) if s]
+    from . import derived      # each day's summary is computed once per change of its readings
+
+    summaries = derived.per_local_day(person, "summary", available,
+                                      lambda d: summarise_local_day(person, d))
+    return [s for s in summaries if s]
 
 
 def minute_means(person, day):

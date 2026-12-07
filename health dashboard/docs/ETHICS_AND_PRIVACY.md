@@ -122,6 +122,15 @@ machine.** It is not a service, has no public sign-up and no remote access.
   responses are marked no-store.
 - Erasing an account is deleting it in the admin: its profile link is removed and
   the profile's readings are untouched.
+- Erasing a person's data: the person (on their Import data page) or an
+  administrator can delete one local day or all of the profile's data, keeping the
+  profile; an administrator can delete a whole profile on `/admin/profiles/`, which
+  keeps the accounts and removes only their link. Each delete lists what it removes,
+  needs the profile's name typed back, first copies the whole database to
+  `backups/` outside the repository (those copies still hold the deleted data and
+  must be removed by hand for the erasure to be complete), runs in one transaction,
+  and appends a line to a local audit log (`audit.log`, gitignored) that names the
+  account by its id, not its email.
 
 ## 10. Sessions (a person's own labels)
 
@@ -131,9 +140,10 @@ stopped at any time if uncomfortable (`docs/SESSIONS_PROTOCOL.md`). Sessions are
 stored for that person only and are visible only to them and administrators.
 
 - The labels are used **only to grade** the WESAD-trained models. They are never
-  used to train, tune, calibrate, set a threshold or adapt anything; the binary
-  model is trained in memory on the WESAD feature table only, and tests run the
-  sessions flow with every fit and save patched to raise.
+  used to train, tune, calibrate, set a threshold or adapt anything; the four
+  binary models were frozen on WESAD only (wearable-ml `PRE_DECLARED.md`
+  Amendment 8) and are loaded read-only, and tests run the sessions flow with
+  every fit and save patched to raise.
 - The optional free-text **note stays local**: it lives only in `db.sqlite3`, is
   shown only in that person's own list, and is never logged, exported or sent to
   any external service.

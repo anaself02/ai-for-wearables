@@ -36,7 +36,7 @@
 <header class="topbar">
   <a class="brand" href="/">
     {% include "_mark.html" with class="brand-mark" %}
-    Health Dashboard
+    <span class="brand-name">Health Dashboard</span>
   </a>
 
   {% if person %}
@@ -53,10 +53,10 @@
           <a class="tab" href="{% url 'people:person' person.slug %}">Overview</a>
         {% endif %}
 
-        {% if here == "arousal" or here == "arousal_methodology" %}
-          <a class="tab is-current" href="{% url 'people:arousal' person.slug %}" aria-current="page">Arousal</a>
+        {% if here == "arousal" %}
+          <a class="tab is-current" href="{% url 'people:arousal' person.slug %}" aria-current="page">Days</a>
         {% else %}
-          <a class="tab" href="{% url 'people:arousal' person.slug %}">Arousal</a>
+          <a class="tab" href="{% url 'people:arousal' person.slug %}">Days</a>
         {% endif %}
 
         {% if here == "raw_index" or here == "raw_day" %}
@@ -65,13 +65,19 @@
           <a class="tab" href="{% url 'people:raw_index' person.slug %}">Raw rows</a>
         {% endif %}
 
-        {% if here == "sessions" or here == "session_edit" %}
+        {% if here == "sessions" or here == "session_edit" or here == "sessions_upload" %}
           <a class="tab is-current" href="{% url 'people:sessions' person.slug %}" aria-current="page">Sessions</a>
         {% else %}
           <a class="tab" href="{% url 'people:sessions' person.slug %}">Sessions</a>
         {% endif %}
 
-        {% if here == "import_data" or here == "import_confirm" %}
+        {% if here == "model" or here == "arousal_methodology" %}
+          <a class="tab is-current" href="{% url 'people:model' person.slug %}" aria-current="page">Model</a>
+        {% else %}
+          <a class="tab" href="{% url 'people:model' person.slug %}">Model</a>
+        {% endif %}
+
+        {% if here == "import_data" or here == "import_confirm" or here == "delete_all_data" or here == "delete_day" %}
           <a class="tab is-current" href="{% url 'people:import_data' person.slug %}" aria-current="page">Import data</a>
         {% else %}
           <a class="tab" href="{% url 'people:import_data' person.slug %}">Import data</a>
@@ -80,8 +86,8 @@
     {% endwith %}
     <div class="topbar-end">
       <span class="person-badge" aria-label="Viewing">
-        <strong>{{ person.display_name }}</strong>
-        <span class="device-chip">{{ person.device_label }}</span>
+        <strong title="{{ person.display_name }}">{{ person.display_name }}</strong>
+        <span class="device-chip" title="{{ person.device_label }}">{{ person.device_label }}</span>
       </span>
       {% if user.is_staff %}<a class="btn secondary" href="{% url 'people:home' %}">Switch</a>{% endif %}
       {% comment %}

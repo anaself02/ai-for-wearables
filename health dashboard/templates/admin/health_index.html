@@ -1,0 +1,17 @@
+{% extends "admin/index.html" %}
+{% comment %}
+  The admin index with a link to the profile page, where profiles are added and
+  deleted with a backup, a typed confirmation and an audit line (people/deletion.py).
+{% endcomment %}
+{% block content %}
+<div class="module" id="profile-management">
+  <table>
+    <caption>Profiles</caption>
+    <tr>
+      <th scope="row"><a href="{% url 'profiles:list' %}">Add or delete profiles</a></th>
+      <td>Recent deletions are listed there too.</td>
+    </tr>
+  </table>
+</div>
+{{ block.super }}
+{% endblock %}

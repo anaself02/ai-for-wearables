@@ -18,18 +18,18 @@
       {% for need in adapter.needs %}<li>{{ need }}</li>{% endfor %}
     </ul>
   {% else %}
-    <p>
-      Choose {{ accepted }}. A <code>.csv</code> or <code>.xlsx</code> (first sheet) is
-      accepted by its header, which must be exactly the three columns
-      <code>timestamp</code>, <code>beats per minute</code>, <code>data source</code>;
-      any other column refuses the file and no other layout is guessed. In a zip, only
-      members named <code>heart_rate_YYYY-MM-DD.csv</code> are read; every other member
-      is skipped without being opened.
-    </p>
-    <p class="muted small">
-      You will see a validation report first. Nothing is saved until you confirm it,
-      uploading the same file again changes nothing, and the files themselves are not kept.
-    </p>
+    <p>Choose {{ accepted }}.</p>
+    <ul>
+      <li>A <code>.csv</code> or <code>.xlsx</code> (first sheet) is accepted by its header, which
+        must be exactly the three columns <code>timestamp</code>, <code>beats per minute</code>,
+        <code>data source</code>; any other column refuses the file and no other layout is guessed.</li>
+      <li>In a zip, only members named <code>heart_rate_YYYY-MM-DD.csv</code> are read; every other
+        member is skipped without being opened.</li>
+    </ul>
+    <ul class="muted small">
+      <li>You will see a validation report first. Nothing is saved until you confirm it.</li>
+      <li>Uploading the same file again changes nothing, and the files themselves are not kept.</li>
+    </ul>
   {% endif %}
 
   {% include "people/_loaded_data.html" %}
@@ -40,4 +40,21 @@
     <input id="files" type="file" name="files" multiple accept=".csv,.xlsx,.zip" required>
     <p><button class="btn" type="submit">Check these files</button></p>
   </form>
+
+  {% if has_deletable %}
+    <section class="stack-top delete-data" aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Delete data</h2>
+      <p class="muted small section-note">To remove a wrong import. Each delete first shows exactly what it removes and
+        asks for the name to be typed; the whole database is backed up before anything goes.</p>
+      {% if local_days %}
+        <details class="day-delete">
+          <summary>Delete one local day <span class="muted">({{ local_days|length }} day{{ local_days|length|pluralize }} with readings)</span></summary>
+          <ul class="day-list">
+            {% for day in local_days %}<li><a class="num" href="{% url 'people:delete_day' person.slug day|date:'Y-m-d' %}">{{ day|date:"Y-m-d" }}</a></li>{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+      <p><a class="btn secondary" href="{% url 'people:delete_all_data' person.slug %}">Delete all data for this profile&hellip;</a></p>
+    </section>
+  {% endif %}
 {% endblock %}

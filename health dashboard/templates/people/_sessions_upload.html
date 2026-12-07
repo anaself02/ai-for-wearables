@@ -1,0 +1,61 @@
+{% load tz %}
+{% comment %}
+  Upload many labelled sessions from a CSV or Excel file (people/session_upload.py).
+  Step 1 (this form) only checks and shows a preview; nothing is stored until the
+  Confirm button of the preview, which carries the checked rows signed. The file
+  itself is not kept. Owner or staff only, like the rest of this page.
+{% endcomment %}
+<section class="session-upload" aria-labelledby="upload-heading">
+  <h2 id="upload-heading">Add many sessions from a file</h2>
+  <form method="post" enctype="multipart/form-data" class="upload-form"
+        action="{% url 'people:sessions_upload' person.slug %}">
+    {% csrf_token %}
+    <label class="visually-hidden" for="sessions-file">Sessions file (CSV or Excel)</label>
+    <input id="sessions-file" type="file" name="file" accept=".csv,.xlsx" required>
+    <button class="btn" type="submit">Upload labelled sessions (CSV or Excel)</button>
+    <a href="{% url 'people:sessions_template' person.slug %}">Download template</a>
+  </form>
+  <p class="muted small">The first sheet of a workbook, or a CSV. {{ upload_accepted|capfirst }}. Times are in {{ person.timezone }}.
+    You see every row checked before anything is saved; rows already stored are skipped, never doubled. The file is not kept.</p>
+
+  {% if upload.error %}<div class="notice error" role="alert"><strong>{{ upload.error }}</strong></div>{% endif %}
+
+  {% if upload.rows %}
+    <h3 class="upload-result">Check of {{ upload.filename }}</h3>
+    <p class="small">{{ upload.counts.total }} row{{ upload.counts.total|pluralize }}:
+      <strong class="num">{{ upload.counts.ok }}</strong> OK,
+      <strong class="num">{{ upload.counts.exists }}</strong> already stored,
+      <strong class="num">{{ upload.counts.error }}</strong> with an error. Nothing is saved yet.</p>
+    <div class="table-scroll">
+      <table class="upload-preview">
+        <thead><tr><th class="num">Row</th><th>Kind</th><th>Start</th><th>End</th><th class="num">Rating</th><th>Note</th><th>Status</th></tr></thead>
+        <tbody>
+        {% timezone upload.timezone %}
+        {% for row in upload.rows %}
+          <tr class="row-{{ row.status }}">
+            <td class="num">{{ row.number }}</td>
+            <td>{{ row.kind|default:"-" }}</td>
+            <td class="keep num">{% if row.start %}{{ row.start|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+            <td class="keep num">{% if row.end %}{{ row.end|date:"H:i" }}{% else %}-{% endif %}</td>
+            <td class="num">{{ row.rating|default:"-" }}</td>
+            <td>{{ row.note }}</td>
+            <td>{% if row.status == "ok" %}OK{% elif row.status == "exists" %}Skipped: {{ row.reason }}{% else %}<strong>Error:</strong> {{ row.reason }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        {% endtimezone %}
+        </tbody>
+      </table>
+    </div>
+    {% if upload.counts.ok %}
+      <form method="post" class="upload-confirm" action="{% url 'people:sessions_upload_confirm' person.slug %}">
+        {% csrf_token %}
+        <input type="hidden" name="token" value="{{ upload.token }}">
+        <button class="btn" type="submit">Add {{ upload.counts.ok }} session{{ upload.counts.ok|pluralize }}</button>
+        <a class="btn secondary" href="{% url 'people:sessions' person.slug %}">Cancel</a>
+        <span class="muted small">The {{ upload.counts.exists|add:upload.counts.error }} other row{{ upload.counts.exists|add:upload.counts.error|pluralize }} {{ upload.counts.exists|add:upload.counts.error|pluralize:"is,are" }} skipped.</span>
+      </form>
+    {% else %}
+      <p class="empty-msg">No row can be added. Fix the file and upload it again.</p>
+    {% endif %}
+  {% endif %}
+</section>
