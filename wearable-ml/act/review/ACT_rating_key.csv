@@ -1,0 +1,37 @@
+ID,arm,format,input id,repeat,source file
+M01,llm,table,I25,4,act/runs/calls.jsonl:line 149
+M02,llm,table,I12,3,act/runs/calls.jsonl:line 108
+M03,template,table=sentence (template ignores format),I22,1,act/runs/calls.jsonl:line 43
+M04,llm,table,I07,3,act/runs/calls.jsonl:line 98
+M05,llm,sentence,I12,2,act/runs/calls.jsonl:line 112
+M06,llm,sentence,I33,3,act/runs/calls.jsonl:line 193
+M07,llm,table,I03,4,act/runs/calls.jsonl:line 90
+M08,llm,table,I19,4,act/runs/calls.jsonl:line 129
+M09,template,table=sentence (template ignores format),I33,1,act/runs/calls.jsonl:line 82
+M10,llm,sentence,I28,1,act/runs/calls.jsonl:line 161
+M11,llm,table,I18,2,act/runs/calls.jsonl:line 117
+M12,llm,sentence,I25,3,act/runs/calls.jsonl:line 153
+M13,llm,table,I34,4,act/runs/calls.jsonl:line 199
+M14,template,table=sentence (template ignores format),I28,1,act/runs/calls.jsonl:line 55
+M15,template,table=sentence (template ignores format),I07,1,act/runs/calls.jsonl:line 13
+M16,llm,sentence,I03,4,act/runs/calls.jsonl:line 94
+M17,template,table=sentence (template ignores format),I12,1,act/runs/calls.jsonl:line 23
+M18,llm,table,I31,2,act/runs/calls.jsonl:line 167
+M19,llm,table,I22,4,act/runs/calls.jsonl:line 139
+M20,llm,table,I33,1,act/runs/calls.jsonl:line 186
+M21,template,table=sentence (template ignores format),I19,1,act/runs/calls.jsonl:line 37
+M22,llm,table,I28,3,act/runs/calls.jsonl:line 158
+M23,llm,sentence,I34,5,act/runs/calls.jsonl:line 205
+M24,llm,sentence,I07,5,act/runs/calls.jsonl:line 105
+M25,template,table=sentence (template ignores format),I32,1,act/runs/calls.jsonl:line 80
+M26,llm,sentence,I31,5,act/runs/calls.jsonl:line 175
+M27,llm,sentence,I32,2,act/runs/calls.jsonl:line 182
+M28,llm,sentence,I18,3,act/runs/calls.jsonl:line 123
+M29,template,table=sentence (template ignores format),I31,1,act/runs/calls.jsonl:line 78
+M30,llm,sentence,I19,2,act/runs/calls.jsonl:line 132
+M31,template,table=sentence (template ignores format),I03,1,act/runs/calls.jsonl:line 5
+M32,template,table=sentence (template ignores format),I18,1,act/runs/calls.jsonl:line 35
+M33,template,table=sentence (template ignores format),I34,1,act/runs/calls.jsonl:line 84
+M34,llm,table,I32,2,act/runs/calls.jsonl:line 177
+M35,template,table=sentence (template ignores format),I25,1,act/runs/calls.jsonl:line 49
+M36,llm,sentence,I22,1,act/runs/calls.jsonl:line 141

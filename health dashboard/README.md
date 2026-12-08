@@ -3,17 +3,18 @@
 A local, file-based viewer for two people's wearable heart-rate data, built for
 COEN 6322 (AI for Wearable Health Applications).
 
-- Two participants, each collecting only on themselves, on different devices:
-  **Anas** (Fitbit Air, Google Takeout export) and **Rahil** (EmotiBit, data
-  expected after the mid-project presentation).
+- Two participants, each collecting only on themselves, both with one Fitbit Air
+  (Google Takeout export): **Anas** and **Rahil**. No EmotiBit was used; its
+  adapter stays in the code only for a possible future profile.
 - Data comes from **uploaded files**. There is no Google sign-in, no API and no
   network access to any health service.
 - The two people's data is **never pooled**. Every page is about one named
-  person and shows their name and device in the top bar, because the devices
-  differ and that difference is a confound the project keeps visible.
-- A model trained on the public **WESAD** dataset is applied to a chosen day of
-  a person's data. **The model is trained on WESAD only; uploaded data is only
-  scored**, never used to train, tune or fine-tune anything.
+  person and shows their name and device in the top bar, so a result is never
+  mistaken for another person's.
+- Four models trained on the public **WESAD** dataset (a heart-rate threshold,
+  SVM, random forest and MLP) are applied to a chosen day of a person's data.
+  **The models are trained on WESAD only; uploaded data is only scored**, never
+  used to train, tune or fine-tune anything.
 
 Django, server-rendered templates, SQLite, no npm and no build step. Local only:
 `ALLOWED_HOSTS` is `localhost` and `127.0.0.1`.
@@ -65,8 +66,9 @@ overlapping files are merged by timestamp. Only files named
 `heart_rate_YYYY-MM-DD.csv` are opened; every other file in a Takeout (profile,
 location, security) is skipped without being read. Original files are not kept.
 
-Rahil's reader is a placeholder: it needs a sample export before a parser can be
-written, so nothing can be loaded for him yet.
+Both profiles use the same Fitbit Takeout reader. An EmotiBit reader
+(`people/sources/emotibit.py`) is still a placeholder and is not used by either
+profile.
 
 ## Pages
 
@@ -81,7 +83,9 @@ written, so nothing can be loaded for him yet.
 | `/p/<slug>/heart-rate/` | Daily average, minimum and maximum over 7, 30 or 90 days |
 | `/p/<slug>/heart-rate/day/<date>/` | One local day as per-minute means |
 | `/p/<slug>/raw/` and `/raw/<date>/` | The files loaded and the rows as loaded |
-| `/p/<slug>/arousal/` | Score a chosen day with the WESAD-trained model |
+| `/p/<slug>/arousal/` | Score a chosen day with the four frozen WESAD models |
+| `/p/<slug>/model/` | The frozen models' model card, their WESAD evidence and the caveats |
+| `/p/<slug>/sessions/` | Labelled sessions (add, upload, export) used only to grade the models |
 
 Values exactly as in the uploaded file are drawn solid. Values the app computes
 (daily averages, per-minute means, spacing, shares) are drawn **dashed**.
@@ -118,20 +122,25 @@ Every delete (a profile on `/admin/profiles/`, all of a profile's data or one
 local day on its Import data page) shows exactly what goes, needs the profile's
 name typed back, and is a POST with a CSRF token. Before anything is deleted the
 whole database is copied to `..\backups\db-pre-delete-<profile>-<timestamp>.sqlite3`
-(a failed copy deletes nothing); the delete is one transaction; a line goes to
+(the repository's `backups/` folder, git-ignored; a failed copy deletes nothing); the delete is one transaction; a line goes to
 `audit.log` (when, account id, what, counts, backup). Deleting a profile keeps the
 accounts. Deleting one day keeps its sessions, and removes the import records that
 overlap it so the same files can be imported again.
 
 ## The model
 
-`health/arousal.py` loads a scikit-learn pipeline from the sibling `wearable-ml`
-project (`WEARABLE_ML_DIR`, default `../wearable-ml`), reading four files and
-writing none. It needs scikit-learn exactly 1.5.2 and refuses anything else.
-Results always carry a caveat: the model was trained on laboratory stress, has no
+`health/final_models.py` loads the four frozen models (HR_mean threshold, SVM,
+random forest, MLP) from `wearable-ml/models/final/` (`FINAL_MODELS_DIR`, default
+`<WEARABLE_ML_DIR>/models/final`, with `WEARABLE_ML_DIR` defaulting to
+`../wearable-ml`), read-only. Before anything is unpickled, the sha256 of every
+file is compared with `model_card.json`; a missing or altered file, a different
+feature list or a different scikit-learn version (the card pins 1.5.2) raises
+`FinalModelsUnavailable` and nothing is scored. `health/arousal.py` computes the
+five heart-rate features (HR_mean, HR_std, HR_min, HR_max, HR_slope) per 60 s
+window and calls `predict` on each model. Results always carry a caveat: the model was trained on laboratory stress, has no
 "none of these" class, and a consumer device's smoothed readings are measurably
 out of distribution. Each result prints the device and the spacing between its
-readings.
+readings, and the four models are shown side by side without naming a winner.
 
 ## Tests
 

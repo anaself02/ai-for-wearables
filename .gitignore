@@ -1,2 +1,5 @@
 # Local-only copies of raw exports and logs (never committed)
 local/
+
+# Database backups the dashboard writes before a delete (full copies of the database).
+backups/

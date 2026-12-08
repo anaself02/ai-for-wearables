@@ -55,5 +55,10 @@ phase2_summary.md
 dashboard_ml_log.txt
 dashboard_ml_summary.md
 
-# --- ACT human-rating sheet and its private arm key (blinded; must not leak) ---
-act/review/
+# --- ACT human-rating sheets: only the filled sheets and keys are published ---
+act/review/*
+# Published: the filled sheets and their keys (blank sheets and PRIVATE originals stay ignored).
+!act/review/ACT_rating_sheet.xlsx
+!act/review/ACT_sweep_labels.xlsx
+!act/review/ACT_rating_key.csv
+!act/review/ACT_sweep_key.csv

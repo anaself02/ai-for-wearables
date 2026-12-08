@@ -1,6 +1,10 @@
 # Day-level statistics of a real person (de-identified, but still personal):
-# real inputs, prompts, raw responses, reports and the spot-check files.
+# the real and synthetic inputs and the spot-check files stay local. Only the run record
 inputs/real_days.jsonl
 inputs/inputs.jsonl
-runs/
+runs/*
+# (calls.jsonl, report.md, report.json) is published; it holds no dates, readings, emails or keys:
+!runs/calls.jsonl
+!runs/report.md
+!runs/report.json
 inputs/

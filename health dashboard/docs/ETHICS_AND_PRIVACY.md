@@ -7,9 +7,7 @@ Covers the dashboard in this repository, which holds the data, and the
 
 Two people, both course teammates, each the subject of **their own** data only:
 
-- **Anas**, who wears a Fitbit Air.
-- **Rahil**, who will wear an EmotiBit. His data has not been received and
-  nothing is stored for him.
+- **Anas** and **Rahil**, who both used one Fitbit Air. No EmotiBit was used.
 
 Nobody's data is collected by anyone else, and nobody else's data is in the app.
 Each teammate has agreed to their own data being used for this graded course
@@ -60,8 +58,11 @@ email backend is the dummy one.
 
 ## 6. Machine learning
 
-The model is trained **only on the public WESAD dataset** (15 subjects, in a
-laboratory). Uploaded data is **only scored**: no code path fits, tunes or
+The models are trained **only on the public WESAD dataset** (15 subjects, in a
+laboratory): a heart-rate threshold, an SVM, a random forest and an MLP, frozen
+in `wearable-ml/models/final/`. Before anything is loaded, the sha256 of every
+file is checked against the model card, and nothing is scored if one differs.
+Uploaded data is **only scored**: no code path fits, tunes or
 fine-tunes on it. Tests run the upload and scoring flows with every fit and save
 patched to raise, and a source scan fails if an application module fits or saves
 a model.
@@ -76,8 +77,8 @@ for anyone's real days, so no accuracy is claimed for uploaded data.
 
 ## 7. Why the two people are never combined
 
-The devices differ (a Fitbit's smoothed readings every few seconds, an
-EmotiBit's different export), and that difference is a confound. Every page is
+Both people used one Fitbit Air, but their data is still never pooled: results
+from one person say nothing about the other. Every page is
 scoped to one named person, shows their name and device, and the code that reads
 readings refuses to run without naming the person. Tests assert that one
 person's page never contains another's numbers, name, device or dates.
@@ -94,8 +95,7 @@ zip is read in memory and never extracted to disk, and there are caps on file si
 file count and total uncompressed size. A validation report is shown first and
 nothing is saved until it is confirmed. **The uploaded files are not kept**: only
 the parsed readings wait for the confirmation, and they are deleted when it is
-confirmed, cancelled, or an hour old. Rahil's tab is backed by a placeholder: it
-saves nothing and states what it needs from his export.
+confirmed, cancelled, or an hour old. Both profiles use the same Fitbit reader.
 
 ## 9. Accounts
 
@@ -127,7 +127,7 @@ machine.** It is not a service, has no public sign-up and no remote access.
   profile; an administrator can delete a whole profile on `/admin/profiles/`, which
   keeps the accounts and removes only their link. Each delete lists what it removes,
   needs the profile's name typed back, first copies the whole database to
-  `backups/` outside the repository (those copies still hold the deleted data and
+  `backups/` next to the project folders (the repository's `backups/`, git-ignored; those copies still hold the deleted data and
   must be removed by hand for the erasure to be complete), runs in one transaction,
   and appends a line to a local audit log (`audit.log`, gitignored) that names the
   account by its id, not its email.
