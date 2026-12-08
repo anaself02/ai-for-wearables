@@ -28,6 +28,8 @@ PLAIN_NAMES = {"threshold": "Simple rule (heart rate above {:.0f} bpm)", "svm": 
 #: shades, so calm and stressful sessions can be told apart in both themes).
 BAND = {"rest": ("Rest", "calm"), "recovery": ("Recovery", "calm"),
         "stress_task": ("Stress", "stress"), "natural_stress": ("Natural stress", "stress")}
+#: Short code shown when a band is too narrow for its name (full name stays in the tooltip).
+BAND_CODE = {"rest": "R", "recovery": "Rc", "stress_task": "S", "natural_stress": "N"}
 MIN_SPAN_HOURS = 6
 
 SHORT_NAMES = {"threshold": "Simple rule", "svm": "SVM", "rf": "Random forest",
@@ -253,7 +255,10 @@ def timeline(assessment, minute_values, day_start, day_end, sessions, tz_name):
         bar = span(start, end)
         if bar:
             label, shade = BAND.get(kind, (kind, "calm"))
+            times = "{}–{}".format(clock(start, tz_name), clock(end, tz_name))
             shaded.append({"x": bar[0], "w": bar[1], "label": label, "shade": shade,
+                           "code": BAND_CODE.get(kind, label[:2]), "times": times,
+                           "title": "{} {}".format(label, times),
                            "left": round(bar[0] / width * 100, 3), "pct": round(bar[1] / width * 100, 3)})
     ticks = [clock(origin + m * 60, tz_name) if first + m < day_minutes else "24:00"
              for m in range(0, int(width) + 1, step)]

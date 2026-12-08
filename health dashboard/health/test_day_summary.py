@@ -185,6 +185,17 @@ class TimelineTests(SimpleTestCase):
         self.assertEqual((bands[0]["x"], bands[0]["w"]), (120.0, 20.0))  # from 08:00
         self.assertAlmostEqual(bands[0]["left"], 120 / 600 * 100, places=2)    # 08:00 .. 18:00
 
+    def test_back_to_back_bands_carry_a_code_the_times_and_a_tooltip(self):
+        sessions = [(at(10, 0), at(10, 10), "rest"), (at(10, 10), at(10, 20), "stress_task"),
+                    (at(10, 20), at(10, 40), "recovery"), (at(12, 0), at(12, 30), "natural_stress")]
+        bands = self.shapes(day_values(8 * 60, 17 * 60), sessions)["sessions"]
+        self.assertEqual([b["code"] for b in bands], ["R", "S", "Rc", "N"])
+        self.assertEqual([b["times"] for b in bands],
+                         ["10:00–10:10", "10:10–10:20", "10:20–10:40", "12:00–12:30"])
+        self.assertEqual(bands[1]["title"], "Stress 10:10–10:20")
+        self.assertEqual([b["label"] for b in bands], ["Rest", "Stress", "Recovery", "Natural stress"])
+        self.assertAlmostEqual(bands[1]["left"], bands[0]["left"] + bands[0]["pct"], places=2)  # touching
+
     def test_flag_bars_and_the_line_start_from_the_first_shown_hour(self):
         shapes = self.shapes(day_values(8 * 60, 17 * 60))
         self.assertTrue(shapes["path"].startswith("M0.5 "))

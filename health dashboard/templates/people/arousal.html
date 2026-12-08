@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load tz %}
+{% load tz static %}
 {% block title %}Days - {{ person.display_name }} ({{ person.device_label }}){% endblock %}
 
 {% comment %}
@@ -77,7 +77,7 @@
           {% if timeline.sessions %}
             <div class="tl-row">
               <div class="tl-label"></div>
-              <div class="tl-bands" aria-hidden="true">{% for s in timeline.sessions %}<span class="tl-band-label" style="left: {{ s.left }}%; width: {{ s.pct }}%" title="{{ s.label }}">{{ s.label }}</span>{% endfor %}</div>
+              <div class="tl-bands" data-tl-bands aria-hidden="true">{% for s in timeline.sessions %}<span class="tl-band-label" style="left: {{ s.left }}%; width: {{ s.pct }}%" title="{{ s.title }}" data-full="{{ s.label }}" data-code="{{ s.code }}">{{ s.label }}</span>{% endfor %}</div>
             </div>
           {% endif %}
           <div class="tl-row tl-hr-row">
@@ -88,7 +88,7 @@
             </svg>
             <svg class="tl-plot tl-hr" viewBox="0 0 {{ timeline.width }} {{ timeline.height }}" preserveAspectRatio="none"
                  role="img" aria-label="Heart rate, per-minute average, over the hours with data">
-              {% for s in timeline.sessions %}<rect class="tl-session tl-session-{{ s.shade }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="{{ timeline.height }}"><title>{{ s.label }}</title></rect>{% endfor %}
+              {% for s in timeline.sessions %}<rect class="tl-session tl-session-{{ s.shade }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="{{ timeline.height }}"><title>{{ s.title }}</title></rect>{% endfor %}
               {% for r in timeline.references %}<line class="tl-ref" x1="0" x2="{{ timeline.width }}" y1="{{ r.y }}" y2="{{ r.y }}" vector-effect="non-scaling-stroke"/>{% endfor %}
               <path class="tl-line" d="{{ timeline.path }}" vector-effect="non-scaling-stroke"/>
             </svg>
@@ -241,4 +241,8 @@
       </table>
     </details>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'timeline-labels.js' %}"></script>
 {% endblock %}

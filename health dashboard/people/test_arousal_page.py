@@ -372,3 +372,17 @@ class CompleteAndPartialDayTests(StaffTestCase):
         self.assertIn("This day is PARTIAL", block)
         self.assertIn("not a clinical or validated measure", block)
         self.assertEqual(html.count("This day is PARTIAL"), 1)
+
+
+class TimelineLabelScriptTests(StaffTestCase):
+    """The band labels are laid out in the browser by one local script (no CDN, no build step)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.person = make_person()
+
+    def test_the_page_loads_the_local_label_script(self):
+        with patched():
+            html = self.client.get(reverse("people:arousal", args=[self.person.slug])).content.decode()
+        self.assertIn("timeline-labels.js", html)
+        self.assertNotRegex(html, r"https?://[^\"']*timeline-labels")
