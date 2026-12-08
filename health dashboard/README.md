@@ -75,7 +75,8 @@ written, so nothing can be loaded for him yet.
 | `/` | Choose whose data to view (administrators; others go to their own profile) |
 | `/signup/`, `/login/`, `/logout/` (POST) | Accounts |
 | `/admin/` | Who is linked to which profile; approve, reject, unlink |
-| `/p/<slug>/import/` | Import data |
+| `/admin/profiles/` | Add a profile; delete one with everything it holds; recent deletions |
+| `/p/<slug>/import/` | Import data; delete one local day, or all data but the profile |
 | `/p/<slug>/` | One person's overview |
 | `/p/<slug>/heart-rate/` | Daily average, minimum and maximum over 7, 30 or 90 days |
 | `/p/<slug>/heart-rate/day/<date>/` | One local day as per-minute means |
@@ -84,6 +85,43 @@ written, so nothing can be loaded for him yet.
 
 Values exactly as in the uploaded file are drawn solid. Values the app computes
 (daily averages, per-minute means, spacing, shares) are drawn **dashed**.
+
+## Uploading labelled sessions
+
+The Sessions page (owner or staff) takes many labelled periods from a file, next
+to the one-at-a-time "Add a session" form. **Upload labelled sessions (CSV or
+Excel)** reads a `.csv` (commas or semicolons) or the first sheet of an `.xlsx`;
+**Download template** gives a header and two example rows.
+
+- Columns, in any case, extra ones ignored: `date_local`, `start_local`, `end_local`
+  (HH:MM in the profile's timezone) **or** `start_utc`, `end_utc` (ISO with Z; if
+  both are present UTC is used and the two must agree); `kind` (`rest`,
+  `stress_task`, `recovery`, `natural_stress`; "Stress task" also works);
+  optional `rating_1_5` and `note`. The synthetic week's `*_SYNTHETIC_sessions.csv`
+  files are accepted as they are.
+- **Check** validates every row with the add form's rules (daylight-saving times
+  refused, end after start, at most 12 hours, kind, rating 1-5, no overlap with
+  stored sessions or between rows) and shows one status per row: OK, an error with
+  its reason, or already stored (same start, end and kind). Nothing is saved.
+- **Confirm** saves only the OK rows, validated again at that moment, in one
+  transaction and one bulk insert, then refreshes the cached grade once. It shows
+  "N added, M skipped" with the reasons, and writes one line to `audit.log`
+  (counts only, never a note). The same file twice adds nothing.
+- The file is not kept: the checked rows travel in the confirm form, signed, and
+  expire after an hour. POST only, CSRF protected.
+- A hundred rows take about a tenth of a second to check and under a second to
+  save with the grade refreshed (real models, a profile with a week of readings).
+
+## Deleting data
+
+Every delete (a profile on `/admin/profiles/`, all of a profile's data or one
+local day on its Import data page) shows exactly what goes, needs the profile's
+name typed back, and is a POST with a CSRF token. Before anything is deleted the
+whole database is copied to `..\backups\db-pre-delete-<profile>-<timestamp>.sqlite3`
+(a failed copy deletes nothing); the delete is one transaction; a line goes to
+`audit.log` (when, account id, what, counts, backup). Deleting a profile keeps the
+accounts. Deleting one day keeps its sessions, and removes the import records that
+overlap it so the same files can be imported again.
 
 ## The model
 

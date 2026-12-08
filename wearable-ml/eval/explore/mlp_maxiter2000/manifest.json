@@ -1,0 +1,192 @@
+{
+ "stage": "EXPLORATORY MLP convergence check, PRE_DECLARED.md Amendment 7a",
+ "latest": {
+  "date": "2026-12-05T17:37:38.980975+00:00",
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.22631-SP0",
+  "versions": {
+   "scikit-learn": "1.5.2",
+   "numpy": "2.1.3",
+   "pandas": "2.2.3",
+   "scipy": "1.14.1"
+  },
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "inner_folds": 7,
+  "n_boot": 10000,
+  "grid_jobs": 2,
+  "rf_jobs": 4,
+  "mlp_max_iter": 2000,
+  "mlp_early_stopping": false,
+  "boot_seed": 6322,
+  "grids": {
+   "svm": {
+    "clf__C": [
+     0.1,
+     1,
+     10,
+     100
+    ],
+    "clf__gamma": [
+     "scale",
+     0.01,
+     0.1
+    ]
+   },
+   "rf": {
+    "clf__max_depth": [
+     null,
+     10,
+     20
+    ],
+    "clf__min_samples_leaf": [
+     1,
+     5
+    ]
+   },
+   "mlp": {
+    "clf__hidden_layer_sizes": [
+     [
+      32
+     ],
+     [
+      64,
+      32
+     ]
+    ],
+    "clf__alpha": [
+     0.0001,
+     0.01
+    ]
+   }
+  },
+  "files": {
+   "results/features.csv": "167f323da96a6e3c034c32f8cf05c8d506084c0dbf9518c36cd7a7341fab207a"
+  },
+  "code": {
+   "__init__.py": "28004a737655066fd84909065d6b22b89f97cf12a7dc22c66c83d9bbf6c0708b",
+   "config.py": "f9cb1a12a24e899e1fcd2da6bc576d85d3935f9cca5cb64fadabddd7383314e3",
+   "confusion.py": "94aa9c4a20600e8e980145e7ca1e0cadb3edb89c74b5f9869a1ec487ac1045fc",
+   "cross.py": "faa395957b6f82505e4afaaa95b784425a526e039ff2adb013947a6257718c97",
+   "data.py": "9ba89e0762edd08a65799aeb81cdac9b7db16d10936b1b4a7d1898f5d2592a68",
+   "errors.py": "f311724fc7b48a36854d4d9eac9070682f87dc2652ac9d707410379dcbb7c2b4",
+   "explore_mlp.py": "e6e039d9dce83c1fcf9a90848c70055c5d8ad373f5e4b7bc2d07911b0313bb55",
+   "folds.py": "4381b842e1f1ccd89c21fc9aca8c0c7da2972c2eb2b17ead7f457a5ce4c23eb3",
+   "interaction.py": "be5540257b56b5ffb5158e49a2824518f009d9103cc63909d541cc919d02a991",
+   "metrics.py": "ad1ed32f5eb7785b004aae51b2c88412fbbe81f9b65cca88db443a568cc9b8b4",
+   "models.py": "bd2e6af16b706ac0f7cb3cedf31c52efaa41016f44c4e9a0bb9588391158047a",
+   "nested.py": "74a7caf351ccb935df615a686a7274cb6902283c5ca3fd2fedbd8d3fbcdd6bd9",
+   "reproduce.py": "c30ec6750197c619bb6669d5efa52af870c3b241f7d137e9e12caaf694ee7209",
+   "resolution.py": "1fb8985426f44d847ddac306e7678e0fd197f53f7fb7b5c6ee9374c48337b219",
+   "run_eval.py": "1755fd9003c2292b889f3faf4894dc6874ba106f3111803d5381ac0717d75611",
+   "splits.py": "aa0a496f4d5d9b0555e8af3fdcbd5bbbd5e0c660a865731854312879b7b07c4a",
+   "tables.py": "bcddd4c363b49c3954ea14ef2dab410adba7ac7e9e832775d6fadeeaabff4472"
+  },
+  "mlp_grid": {
+   "clf__hidden_layer_sizes": [
+    [
+     32
+    ],
+    [
+     64,
+     32
+    ]
+   ],
+   "clf__alpha": [
+    0.0001,
+    0.01
+   ],
+   "clf__max_iter": [
+    2000
+   ]
+  },
+  "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc",
+  "task": "binary",
+  "model": "mlp"
+ },
+ "actions": [
+  {
+   "action": "timing",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-01T05:30:26.831440+00:00",
+   "ended": "2026-12-01T05:31:04.858195+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  },
+  {
+   "action": "nested",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-01T05:31:30.891075+00:00",
+   "ended": "2026-12-01T06:10:05.791740+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  },
+  {
+   "action": "report",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-01T06:14:35.501398+00:00",
+   "ended": "2026-12-01T06:14:35.941884+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  },
+  {
+   "action": "report",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-01T06:14:56.422802+00:00",
+   "ended": "2026-12-01T06:14:56.712029+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  },
+  {
+   "action": "interaction",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-05T04:50:27.999259+00:00",
+   "ended": "2026-12-05T09:23:32.810025+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  },
+  {
+   "action": "report",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "started": "2026-12-05T17:37:38.102103+00:00",
+   "ended": "2026-12-05T17:37:38.952652+00:00",
+   "code_hash": "2000eb530c51da6082cd45408694cc901d987a5fe4eef7a13a6571f281617dfc"
+  }
+ ]
+}

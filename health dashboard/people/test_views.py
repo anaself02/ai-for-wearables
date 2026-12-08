@@ -18,7 +18,9 @@ from people.models import HeartRateDay, Person
 from people.sources import SourceFile
 from people.testing import utc_day_file, StaffTestCase
 
-AWAITING = "No data uploaded yet. Expected after the mid-project presentation."
+# Rahil now uses a Fitbit Air too (migration 0007); with no data he gets the plain message.
+AWAITING = "No data uploaded yet."
+OLD_AWAITING = "Expected after the mid-project presentation."
 
 
 def make_person(slug, name, device, days, marker):
@@ -46,7 +48,7 @@ class HomePageTests(StaffTestCase):
         self.assertContains(response, "Anas")
         self.assertContains(response, "Fitbit Air")
         self.assertContains(response, "Rahil")
-        self.assertContains(response, "EmotiBit")
+        self.assertNotContains(response, "EmotiBit")
         self.assertContains(response, "Awaiting data")
 
     def test_home_needs_no_sign_in_and_mentions_no_google(self):
@@ -156,7 +158,7 @@ class RahilEmptyStateTests(TwoPeopleCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, AWAITING)
         self.assertContains(response, "Rahil")
-        self.assertContains(response, "EmotiBit")
+        self.assertNotContains(response, "EmotiBit")
         html = response.content.decode()
         main = re.search(r"<main.*?</main>", html, re.S).group(0)
         self.assertNotIn("<table", html)

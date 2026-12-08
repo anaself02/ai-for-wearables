@@ -191,13 +191,16 @@ a:hover { text-decoration-color: currentColor; }
 
 /* ---- top bar ---------------------------------------------------------- */
 
+/* One row from about 1100px up: title left, tabs centred, person and controls
+   right. A three-column grid rather than a wrapping flex row, so the tabs stay
+   centred and nothing drops to a second line until the breakpoint below. */
 header.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s4);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--s4);
+  row-gap: var(--s2);
   align-items: center;
-  justify-content: space-between;
-  padding: var(--s3) var(--s5);
+  padding: var(--s2) var(--s4);
   border-bottom: 1px solid var(--rule);
   background: var(--ground);
   position: sticky;
@@ -206,6 +209,7 @@ header.topbar {
 }
 
 .brand {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -221,6 +225,7 @@ header.topbar {
    on the other end of the bar: one pill, hairline border, the current choice
    filled in ink. Two controls that do the same kind of job should not look
    like two different ideas. */
+header.topbar .tabs { justify-self: center; }
 .tabs {
   display: inline-flex;
   gap: 2px;
@@ -231,7 +236,7 @@ header.topbar {
   background: var(--surface);
 }
 .tab {
-  padding: var(--s1) var(--s4);
+  padding: var(--s1) var(--s3);
   border-radius: var(--r-pill);
   color: var(--ink-3);
   font-size: var(--t-sm);
@@ -243,8 +248,31 @@ header.topbar {
 .tab:hover { color: var(--ink); background: var(--surface-2); }
 .tab.is-current { background: var(--ink); color: var(--ground); }
 
-.topbar-end { display: flex; align-items: center; gap: var(--s4); }
-.topbar-end form { display: flex; align-items: center; gap: var(--s3); }
+.topbar-end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.topbar-end form { display: flex; align-items: center; gap: var(--s3); margin: 0; }
+.topbar .btn { padding: var(--s1) var(--s3); }
+
+/* From 1100 to 1279px the row is tight: the title keeps only its mark (the
+   name stays for screen readers), tab and theme buttons tighten, and a long
+   person name or device label is shortened with an ellipsis (full text in its
+   tooltip; short labels such as "Fitbit Air" are never cut). */
+@media (max-width: 1279px) {
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tab { padding: var(--s1) var(--s2); }
+  .theme-option { padding: var(--s1) var(--s2); }
+  .topbar .person-badge strong { display: inline-block; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .topbar .device-chip { display: inline-block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+}
+
+/* Below 1100px the tabs take a centred row of their own, under the title and
+   the controls, and the title is shown in full again. */
+@media (max-width: 1100px) {
+  header.topbar { grid-template-columns: auto auto; }
+  header.topbar .tabs { grid-column: 1 / -1; grid-row: 2; }
+  .topbar-end { grid-column: 2; }
+  .brand-name { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .topbar .person-badge strong, .topbar .device-chip { max-width: none; }
+}
 .who { color: var(--ink-3); font-size: var(--t-sm); }
 
 /* Day / Night / Auto. A segmented control rather than a sun-and-moon switch,
@@ -292,12 +320,13 @@ h2, .section-title {
 }
 h3 { font-size: var(--t-body); margin: 0 0 var(--s1); font-weight: var(--w-semi); }
 
-p.lede { color: var(--ink-2); margin: 0 0 var(--s3); max-width: var(--measure); }
+p.lede { color: var(--ink-2); margin: 0 0 var(--s3); }
 .muted { color: var(--ink-3); }
 .small { font-size: var(--t-sm); }
 .freshness { color: var(--ink-3); }
 
-main p, main li, main dd { max-width: var(--measure); }
+/* Text uses the full content width (main is already capped at 1180px). */
+main p, main li, main dd { max-width: none; }
 
 /* Every label in the app: the name over a number, a stat key, a table head. */
 .card .name,
@@ -728,8 +757,9 @@ dl.meta dd { margin: 0; overflow-wrap: anywhere; }
 /* ---- narrow viewports --------------------------------------------------- */
 
 @media (max-width: 720px) {
-  header.topbar { padding: var(--s3) var(--s4); gap: var(--s3); }
-  .tabs { order: 3; width: 100%; justify-content: space-between; }
+  header.topbar { padding: var(--s2) var(--s4); }
+  .tabs { width: 100%; justify-content: space-between; }
+  .topbar-end { flex-wrap: wrap; justify-content: flex-end; }
   .tab { padding: var(--s1) var(--s3); }
   main { padding: var(--s5) var(--s4) var(--s6); }
   .who { display: none; }
@@ -777,11 +807,142 @@ dl.meta dd { margin: 0; overflow-wrap: anywhere; }
 
 .settings-form { max-width: 46ch; }
 
+/* ---- days: picker, tiles, timeline --------------------------------------- */
+
+.day-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: 0 0 var(--s4); }
+.day-picker .chips { margin: 0; }
+.chip-note { color: var(--ink-3); font-weight: var(--w-mid); }
+.chip.active .chip-note { color: inherit; }
+.day-select { margin: 0; }
+.day-result h2 { margin-bottom: var(--s3); }
+
+/* Tiles (Days and Sessions): a small label, one big value, one grey line. One
+   row of four; two per row below 860px. Hairline rings shared between
+   neighbours, as in the instrument grid. A tile that says "Use with caution"
+   takes the notice's amber edge and ground; no other colour. */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; }
+.tile { min-width: 0; padding: var(--s3) var(--s4); background: var(--surface); box-shadow: 0 0 0 1px var(--rule); }
+.tile.caution { border-left: 3px solid var(--warn); background: var(--notice-bg); }
+.tile-label { font-size: var(--t-micro); font-weight: var(--w-semi); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+.tile-value { margin: var(--s1) 0 0; font: var(--w-semi) var(--t-num)/1.1 var(--mono); letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile-value.word { font: var(--w-semi) var(--t-h2)/1.76 var(--sans); letter-spacing: 0; white-space: normal; }
+.tile-value .unit { font: var(--w-mid) var(--t-sm)/1 var(--sans); color: var(--ink-3); margin-left: var(--s1); letter-spacing: 0; }
+.tile-note { margin: var(--s1) 0 0; font-size: var(--t-sm); color: var(--ink-3); line-height: 1.4; }
+.tile-caveat { margin: var(--s2) 0 0; }
+.session-score .tiles { margin: var(--s4) 0; }
+@media (max-width: 860px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The timeline is drawn on the server as SVG: one plot per row, sharing the
+   same x-axis (minutes from local midnight). Colours come from the tokens. */
+.timeline { margin: var(--s5) 0 var(--s4); }
+.tl-row { display: grid; grid-template-columns: 16ch minmax(0, 1fr); gap: var(--s3); align-items: center; }
+.tl-row + .tl-row { margin-top: var(--s1); }
+.tl-label { display: flex; flex-direction: column; font-size: var(--t-label); color: var(--ink-2); line-height: 1.3; }
+.tl-plot { display: block; width: 100%; }
+.tl-hr { height: 140px; border-bottom: 1px solid var(--rule); }
+.tl-flags { height: 12px; }
+.tl-line { fill: none; stroke: var(--ink); stroke-width: 1.25px; }
+.tl-session-calm { fill: var(--rule); }
+.tl-session-stress { fill: var(--rule-strong); }
+.tl-ref { stroke: var(--rule-strong); stroke-width: 1px; stroke-dasharray: 2 3; }
+.tl-yaxis { display: block; width: 100%; height: 140px; overflow: visible; }
+.tl-ytick { font: 10px var(--mono); fill: var(--ink-3); text-anchor: end; }
+.tl-ytitle { font: 10px var(--sans); fill: var(--ink-2); }
+.tl-bands { position: relative; height: 16px; }
+/* Centred on its band; a label wider than a narrow band spills evenly both ways. */
+.tl-band-label { position: absolute; top: 0; display: flex; justify-content: center; white-space: nowrap;
+  font-size: var(--t-micro); color: var(--ink-2); }
+/* Set by timeline-labels.js: labels start at their band's left edge, on up to
+   three rows, each tied to the band by a hairline. */
+.tl-bands-js .tl-band-label { justify-content: flex-start; line-height: 12px; height: 12px; }
+.tl-tick { position: absolute; width: 0; border-left: 1px solid var(--rule-strong); pointer-events: none; }
+.tl-track { fill: var(--rule-strong); }
+.tl-flag { fill: var(--ink); }
+.tl-axis { display: flex; justify-content: space-between; font: var(--t-micro)/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.timeline figcaption { margin-top: var(--s3); }
+.day-models { width: auto; margin-bottom: var(--s4); }
+.day-details h3 { margin-top: var(--s4); }
+@media (max-width: 720px) {
+  .tl-row { grid-template-columns: 12ch minmax(0, 1fr); }
+}
+
 /* ---- sessions ------------------------------------------------------------ */
 
 .coverage-low { color: var(--warn); font-weight: var(--w-semi); }
+
+/* The how-to, collapsed, and the add form: five fields on one row, then the note
+   and the button. Compact controls; the row wraps to three, then two, per row. */
+details.session-howto { margin: 0 0 var(--s4); }
+details.session-howto ol { margin: var(--s2) 0 0; padding-left: var(--s5); }
+details.session-howto p { margin: var(--s2) 0 0; }
+.session-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s3); align-items: end; }
+.session-form .field { margin: 0; max-width: none; min-width: 0; }
+.session-form .field input, .session-form .field select { padding: var(--s1) var(--s2); font-size: var(--t-sm); }
+.session-form .field-note { grid-column: 1 / span 4; }
+.session-form .form-submit { display: flex; gap: var(--s2); align-items: center; }
+.session-form .form-errors { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .session-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .session-form .field-note { grid-column: 1 / span 2; }
+}
+@media (max-width: 560px) {
+  .session-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .session-form .field-note { grid-column: 1 / -1; }
+}
+
+/* The session list: low rows so a series of sessions fits on one screen, and the
+   row's actions side by side on one line. */
+.session-list th, .session-list td { padding: var(--s1) var(--s2); white-space: normal; }
+.session-list td.keep { white-space: nowrap; }
+.row-actions { display: flex; align-items: center; gap: var(--s3); white-space: nowrap; }
+.row-actions form { margin: 0; }
+.row-actions .button { padding: 0 var(--s1); font-size: var(--t-sm); }
 .session-score { border-top: 1px solid var(--rule); padding-top: var(--s3); }
 .score-model { margin: var(--s4) 0; }
+.session-score .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* One warning (or, in distribution, the plain caveat) across the full width. The
+   amber notice is reserved for the not-interpretable case; the caveat is a hairline. */
+.score-warning p { margin: 0; }
+.score-warning p + p { margin-top: var(--s1); }
+.score-caveat { border-left: 1px solid var(--rule-strong); padding: var(--s2) var(--s4); margin: var(--s4) 0; }
+
+/* Two columns, about 55/45: the summary table needs a little more than half to keep
+   every header on one line, the 2 x 2 matrices need a little less. The right column
+   stacks under the left when narrow. minmax(0, ...) lets a column shrink instead of
+   pushing the page sideways. */
+.score-grid { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: var(--s5) var(--s6); margin-bottom: var(--s5); }
+.score-col { min-width: 0; }
+.score-col > :first-child { margin-top: 0; }
+.score-facts { margin: 0 0 var(--s2); padding-left: var(--s4); font-size: var(--t-sm); }
+.score-facts li { margin-bottom: var(--s1); }
+.score-min { font-size: var(--t-sm); margin: var(--s3) 0 0; }
+/* Below 30 windows per class there are no matrices: the left column takes the row. */
+.score-grid.counts-only { grid-template-columns: minmax(0, 1fr); }
+/* Headers and model names stay on one line; tighter cells make room for that. */
+.score-summary th, .score-summary td { white-space: nowrap; padding-left: var(--s1); padding-right: var(--s1); }
+.score-summary th.num, .score-summary td.num { padding-left: var(--s2); }
+.score-summary tbody th { text-transform: none; letter-spacing: 0; font-size: var(--t-sm); font-weight: var(--w-mid); color: var(--ink); }
+
+.confusion-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s5); }
+.confusion-grid h4 { margin: 0 0 var(--s1); font-size: var(--t-sm); font-weight: var(--w-semi); }
+.confusion th, .confusion td { padding: var(--s1); }
+.score-summary tbody tr:last-child th, .confusion tbody tr:last-child th { border-bottom: 0; }
+.confusion tbody th { text-transform: none; letter-spacing: 0; font-size: var(--t-sm); font-weight: var(--w-mid); color: var(--ink-2); }
+
+/* The per-session table hugs its content: no stretched empty columns, numbers
+   right-aligned under their headers, no horizontal scroll. */
+.session-table { width: auto; }
+.session-table th, .session-table td { padding: var(--s1) var(--s3) var(--s1) var(--s2); }
+.session-table th.narrow { white-space: normal; max-width: 9ch; }
+.session-table td.yesno { text-align: center; }
+.session-table th.group { text-align: center; border-bottom: 1px solid var(--rule-strong); }
+
+@media (max-width: 860px) {
+  .score-grid { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---- people: the chooser and the person bar ------------------------------ */
 
@@ -816,3 +977,51 @@ td.derived { text-decoration: underline dashed var(--ink-3); text-underline-offs
 .inline-form { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin: var(--s3) 0; }
 .inline-form select { background: var(--ground); color: var(--ink); border: 1px solid var(--rule);
   border-radius: var(--r-2); padding: var(--s2) var(--s3); font: var(--t-body)/1.4 var(--sans); }
+
+/* ---- profiles: the staff page and the delete confirmation ------------------ */
+
+/* The add form: four fields on one row, then the button; two per row when narrow. */
+.profile-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.profile-form .field { margin: 0; max-width: none; min-width: 0; }
+.profile-form .form-submit, .profile-form .form-errors { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.profile-table td.keep { white-space: nowrap; text-align: right; }
+.profile-table .button.subtle { padding: 0 var(--s1); font-size: var(--t-sm); }
+.audit-table td { white-space: nowrap; }
+/* The backup's file name wraps rather than running off the table. */
+.audit-table td.audit-backup { white-space: normal; overflow-wrap: anywhere; }
+.audit-backup code { font-size: var(--t-label); color: var(--ink-2); }
+
+/* What a delete removes: label, count, hairlines; the count in mono. */
+.delete-counts { width: auto; min-width: 40ch; margin-bottom: var(--s5); }
+.delete-counts th, .delete-counts td { padding: var(--s2) var(--s3); vertical-align: baseline; border-bottom: 1px solid var(--rule); }
+.delete-counts tbody tr:last-child th, .delete-counts tbody tr:last-child td { border-bottom: 0; }
+.delete-counts th { font-size: var(--t-sm); font-weight: var(--w-mid); color: var(--ink); text-transform: none; letter-spacing: 0; padding-right: var(--s6); }
+.confirm-form { margin-top: var(--s5); }
+/* The name is typed exactly as shown, so this label keeps its case. */
+.confirm-form label { text-transform: none; letter-spacing: 0; font-size: var(--t-sm); font-weight: var(--w-mid); }
+.confirm-form .confirm-name { color: var(--ink); font-weight: var(--w-semi); }
+.confirm-form .form-submit { display: flex; gap: var(--s2); align-items: center; }
+
+/* Import data: the days that can be deleted one at a time, as a compact grid. */
+details.day-delete { margin: 0 0 var(--s4); }
+details.day-delete summary { cursor: pointer; }
+.day-list { list-style: none; padding: 0; margin: var(--s3) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(12ch, 1fr)); gap: var(--s1) var(--s3); font-size: var(--t-sm); }
+.day-list .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---- sessions: upload from a file ------------------------------------------- */
+
+/* One row: the file, the button, the template link; wraps when narrow. */
+.upload-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: 0 0 var(--s2); }
+.upload-form input[type="file"] { max-width: 100%; font-size: var(--t-sm); }
+.session-upload { margin-top: var(--s5); border-top: 1px solid var(--rule); padding-top: var(--s4); }
+.upload-result { margin-top: var(--s4); }
+/* Status carries information, so it is the only coloured part of the preview:
+   an error in the data colour for a failure, a skipped row muted, OK in plain ink. */
+.upload-preview th, .upload-preview td { padding: var(--s1) var(--s2); white-space: normal; }
+.upload-preview td.keep { white-space: nowrap; }
+.upload-preview tr.row-error td:last-child { color: var(--neg); }
+.upload-preview tr.row-exists td { color: var(--ink-3); }
+.upload-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s4); }

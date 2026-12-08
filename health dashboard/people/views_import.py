@@ -31,7 +31,7 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.decorators.http import require_POST
 
-from . import ingest, spool
+from . import ingest, repository, spool
 from .sources import SourceError, SourceFile, get_adapter
 from .views import loaded_data, person_page, render_person
 from .xlsx import xlsx_to_csv_bytes
@@ -82,7 +82,11 @@ def collect(adapter, uploads):
 
 
 def _context(adapter, person):
-    return {**loaded_data(person), "adapter": adapter, "scored_only": SCORED_ONLY_NOTICE, "accepted": ACCEPTED}
+    local_days = repository.local_dates_with_data(person)
+    return {**loaded_data(person), "adapter": adapter, "scored_only": SCORED_ONLY_NOTICE, "accepted": ACCEPTED,
+            # The "Delete data" section: one local day, or everything but the profile.
+            "local_days": local_days,
+            "has_deletable": bool(local_days) or person.sessions.exists() or person.recordings.exists()}
 
 
 @person_page

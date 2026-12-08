@@ -35,6 +35,15 @@ def utc_day_file(day, **kwargs):
             hr_csv_bytes(start, start + timedelta(days=1), **kwargs))
 
 
+def make_emotibit_person(slug="emoti"):
+    """A profile on the EmotiBit adapter, whose reader is still a stub. Rahil moved to
+    a Fitbit Air (migration 0007), so the stub is tested on this synthetic profile."""
+    from .models import Person
+
+    return Person.objects.create(slug=slug, display_name="Emoti", device_label="EmotiBit",
+                                 adapter_key="emotibit", timezone="America/Toronto")
+
+
 def make_user(email, staff=False, linked_to=None, superuser=False):
     """A synthetic account for tests. Returns (user, password).
 

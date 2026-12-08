@@ -100,7 +100,8 @@ class EmptyStateOnEveryPageTests(StaffTestCase):
             self.assertNotRegex(main, r"\d{4}-\d{2}-\d{2}", name)
             self.assertNotRegex(main, r"\b\d{2,3}(\.\d)?\b", name)
             self.assertIn("Rahil", bar_of(response), name)
-            self.assertIn("EmotiBit", bar_of(response), name)
+            self.assertIn("Fitbit Air", bar_of(response), name)
+            self.assertNotContains(response, "Expected after the mid-project", msg_prefix=name)
 
     def test_anas_before_any_upload_gets_the_plain_message_on_every_page(self):
         day = date(2026, 7, 16)

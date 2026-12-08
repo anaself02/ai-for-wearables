@@ -1,0 +1,39 @@
+# EXPLORATORY: MLP max_iter=300 (pre-declared) vs max_iter=2000 (Amendment 7a)
+
+Binary task. Per-subject metrics, seeds averaged first, 95% percentile bootstrap over subjects (10,000 resamples, seed 6322). SVM, RF and baselines are the pre-declared fold rows, unchanged. Descriptive only: no claim that either budget is better, and no pre-declared result is replaced.
+
+## nested (5 units)
+
+### MLP per-subject means
+
+| condition | metric | max_iter=300 | max_iter=2000 |
+|---|---|---|---|
+| nested | macro_f1 | 0.760 [0.679, 0.833] | 0.748 [0.674, 0.815] |
+| nested | balanced_accuracy | 0.786 [0.719, 0.849] | 0.771 [0.708, 0.829] |
+| nested | auroc | 0.898 [0.830, 0.951] | 0.884 [0.811, 0.939] |
+
+### Convergence
+
+- max_iter=300 (pre-declared): inner fits at max_iter 2100/2100; outer refits at max_iter 75/75
+- max_iter=2000: inner fits at max_iter 0/2100; outer refits at max_iter 0/75
+- iterations (max_iter=2000): inner fits min 427 / median 924 / max 1683; outer refits min 520 / median 820 / max 1295
+
+### Pre-declared MLP contrasts: does the CI exclude 0?
+
+| kind | condition | contrast | metric | max_iter=300 | excl. 0 | max_iter=2000 | excl. 0 | same |
+|---|---|---|---|---|---|---|---|---|
+| pair | nested | mlp - svm | macro_f1 | +0.030 [+0.005, +0.057] | yes | +0.018 [-0.019, +0.058] | no | NO |
+| pair | nested | mlp - rf | macro_f1 | +0.013 [-0.033, +0.061] | no | +0.001 [-0.042, +0.050] | no | yes |
+| pair | nested | mlp - majority | macro_f1 | +0.347 [+0.267, +0.420] | yes | +0.336 [+0.262, +0.402] | yes | yes |
+| pair | nested | mlp - threshold | macro_f1 | +0.071 [+0.008, +0.134] | yes | +0.059 [-0.003, +0.122] | no | NO |
+| pair | nested | mlp - svm | balanced_accuracy | +0.027 [+0.007, +0.048] | yes | +0.011 [-0.019, +0.045] | no | NO |
+| pair | nested | mlp - rf | balanced_accuracy | +0.033 [-0.004, +0.073] | no | +0.018 [-0.017, +0.057] | no | yes |
+| pair | nested | mlp - majority | balanced_accuracy | +0.286 [+0.219, +0.349] | yes | +0.271 [+0.208, +0.329] | yes | yes |
+| pair | nested | mlp - threshold | balanced_accuracy | +0.076 [+0.023, +0.130] | yes | +0.061 [+0.012, +0.110] | yes | yes |
+| pair | nested | mlp - svm | auroc | +0.029 [+0.011, +0.051] | yes | +0.016 [-0.004, +0.038] | no | NO |
+| pair | nested | mlp - rf | auroc | +0.021 [-0.002, +0.052] | no | +0.007 [-0.018, +0.038] | no | yes |
+| pair | nested | mlp - majority | auroc | +0.398 [+0.330, +0.451] | yes | +0.384 [+0.311, +0.439] | yes | yes |
+| pair | nested | mlp - threshold | auroc | +0.097 [+0.025, +0.171] | yes | +0.084 [+0.010, +0.160] | yes | yes |
+
+## interaction: not run
+

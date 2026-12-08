@@ -252,3 +252,34 @@ class Session(models.Model):
     def __str__(self):
         # No note here: __str__ ends up in logs and the admin.
         return "{} session for {}".format(self.get_kind_display(), self.person.display_name)
+
+
+class DerivedValue(models.Model):
+    """A value computed from a person's stored readings, kept so a page does not
+    recompute it on every visit (see people/derived.py).
+
+    One row per (person, kind, label), e.g. ("assessment", "2026-12-04"). `key`
+    is a sha256 of everything the value depends on: the packed readings and
+    sources of the UTC days involved, the person's timezone, the scoring
+    constants and source code, and (for model output) the verified model card.
+    A row whose key no longer matches is recomputed and replaced, so the cache
+    never needs clearing by hand. It holds no reading and no note; deleting
+    every row only makes the next visit slower.
+    """
+
+    person = models.ForeignKey(Person, on_delete=models.CASCADE,
+                               related_name="derived_values")
+    kind = models.CharField(max_length=20)
+    label = models.CharField(max_length=40)
+    key = models.CharField(max_length=64)
+    value = models.TextField(help_text="JSON, tagged for dates, datetimes, tuples and dataclasses")
+    computed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["person", "kind", "label"],
+                                    name="unique_derived_value"),
+        ]
+
+    def __str__(self):
+        return "{} {} for {}".format(self.kind, self.label, self.person_id)

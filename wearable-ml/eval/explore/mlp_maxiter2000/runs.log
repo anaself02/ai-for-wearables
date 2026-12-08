@@ -1,0 +1,15 @@
+2026-12-01T05:31:30.937163+00:00 nested_binary_mlp_seed0: 15 folds, 541 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-01T05:40:31.708480+00:00 nested_binary_mlp_seed1: 15 folds, 439 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-01T05:47:50.634702+00:00 nested_binary_mlp_seed2: 15 folds, 484 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-01T05:55:54.529711+00:00 nested_binary_mlp_seed3: 15 folds, 455 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-01T06:03:29.986026+00:00 nested_binary_mlp_seed4: 15 folds, 396 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-04T22:59:16.981816+00:00 trainR1s_binary_mlp_seed0: 15 folds, 1201 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-04T23:19:18.055984+00:00 trainR1s_binary_mlp_seed1: 15 folds, 1357 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-04T23:41:55.146494+00:00 trainR1s_binary_mlp_seed2: 15 folds, 1445 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T00:05:59.687771+00:00 trainR1s_binary_mlp_seed3: 15 folds, 1365 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T00:28:45.146634+00:00 trainR1s_binary_mlp_seed4: 15 folds, 1208 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T04:50:28.127952+00:00 trainR2_binary_mlp_seed0: 15 folds, 3229 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T05:44:17.096298+00:00 trainR2_binary_mlp_seed1: 15 folds, 3365 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T06:40:22.276543+00:00 trainR2_binary_mlp_seed2: 15 folds, 3624 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T07:40:45.880803+00:00 trainR2_binary_mlp_seed3: 15 folds, 3236 s, refits converged 15/15, inner fits at max_iter 0/420
+2026-12-05T08:34:41.618034+00:00 trainR2_binary_mlp_seed4: 15 folds, 2931 s, refits converged 15/15, inner fits at max_iter 0/420

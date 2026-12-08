@@ -21,7 +21,7 @@ class SessionForm(forms.Form):
     end_time = forms.TimeField(label="End time",
                                widget=forms.TimeInput(attrs={"type": "time"}))
     kind = forms.ChoiceField(label="Kind", choices=Session.Kind.choices)
-    rating = forms.TypedChoiceField(label="How stressed did you feel? (1-5, optional)",
+    rating = forms.TypedChoiceField(label="Stress rating (1-5, optional)",
                                     choices=RATINGS, coerce=int, empty_value=None,
                                     required=False)
     note = forms.CharField(label="Note (optional, stays on this machine)",

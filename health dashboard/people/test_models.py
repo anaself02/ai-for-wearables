@@ -26,7 +26,7 @@ class SeedTests(TestCase):
         self.assertEqual((anas.display_name, anas.device_label, anas.adapter_key),
                          ("Anas", "Fitbit Air", "fitbit-takeout"))
         self.assertEqual((rahil.display_name, rahil.device_label, rahil.adapter_key),
-                         ("Rahil", "EmotiBit", "emotibit"))
+                         ("Rahil", "Fitbit Air", "fitbit-takeout"))
         self.assertEqual(anas.timezone, "America/Toronto")
 
     def test_nobody_has_data_until_something_is_loaded(self):

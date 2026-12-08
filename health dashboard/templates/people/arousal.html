@@ -1,185 +1,248 @@
 {% extends "base.html" %}
-{% load tz %}
-{% block title %}Arousal signal - {{ person.display_name }} ({{ person.device_label }}){% endblock %}
+{% load tz static %}
+{% block title %}Days - {{ person.display_name }} ({{ person.device_label }}){% endblock %}
 
 {% comment %}
-  The WESAD-trained model applied to one person's chosen day.
+  The four frozen WESAD models (wearable-ml PRE_DECLARED.md Amendment 8)
+  applied to one person's chosen day, for a non-technical reader.
 
-  Structural rule for this template: the headline, its caveat and the notes are
-  rendered by the SAME branch. There is no path through this file that prints a
-  state label without the caveat line and the link to the methodology page beside
-  it. people/test_arousal_page.py asserts that for every possible label, so it
-  stays true.
+  Order: day picker, a row of four tiles, the timeline, a small table, then
+  everything technical in a closed "Details".
 
-  The person, the device and the spacing between that device's readings are
-  printed with the result. A Fitbit's smoothed readings and an EmotiBit's are
-  different measurements, and that difference must stay visible.
+  Structural rule: every share (the tiles, the timeline rows, the table and the
+  Details tables) is printed inside the ONE result block (`day-result`), which
+  only exists in the branch where the assessment is available. The plain caveat
+  sits right under the tiles; the Reliability tile says "Use with caution"
+  exactly when the day is partial or out of range; the full technical caveat is
+  in Details.
+  people/test_arousal_page.py asserts this.
+
+  The person, the device and the reading spacing are in Details with the result:
+  different devices give different measurements, and that must stay visible.
 {% endcomment %}
 
 {% block content %}
   <p class="small"><a href="{% url 'people:person' person.slug %}">&larr; {{ person.display_name }}</a></p>
-  <h1>Arousal signal</h1>
+  <h1>Days</h1>
   <p class="lede">{{ person.display_name }} &middot; {{ person.device_label }}</p>
-
-  <p class="notice"><strong>{{ scored_only }}</strong></p>
 
   {% if empty_message %}
     <p class="empty-msg">{{ empty_message }}</p>
+    <p class="muted small">{{ scored_only }}</p>
   {% elif no_scorable_day %}
-    <div class="notice">
+    <p class="empty-msg">
       No day has enough data to score: a day needs at least {{ min_windows }}
       windows of {{ window_seconds }} s holding at least {{ min_samples }} readings each.
-    </div>
+    </p>
+    <p class="muted small">{{ scored_only }}</p>
   {% else %}
 
-    <h2>Choose a day</h2>
-    <p class="muted small">
-      A day can be scored when it holds at least <strong>{{ min_windows }}</strong>
-      windows ({{ window_seconds }} s, stepping {{ step_seconds }} s) with at least
-      {{ min_samples }} readings each. Days are local days in {{ person.timezone }}.
-      A day is <strong>complete</strong> when at least <strong>{{ complete_hours }}</strong>
-      hours hold readings (minutes with at least one reading, divided by 60); shorter days
-      are marked partial. The default is the most recent complete day that qualifies.
-    </p>
-    <form method="get" class="inline-form">
-      <label for="date" class="visually-hidden">Day</label>
-      <select id="date" name="date">
-        {% for entry in days %}
-          <option value="{{ entry.day|date:'Y-m-d' }}" {% if entry.day == chosen %}selected{% endif %}>
-            {{ entry.day|date:"Y-m-d" }}{% if not entry.complete %} (partial){% endif %}{% if not entry.scorable %} (too few windows){% endif %}
-          </option>
+    <nav class="day-picker" aria-label="Choose a day">
+      <ul class="chips">
+        {% for entry in recent_days %}
+          <li><a class="chip{% if entry.day == chosen %} active{% endif %}"
+                 href="?date={{ entry.day|date:'Y-m-d' }}"
+                 {% if entry.day == chosen %}aria-current="date"{% endif %}
+                 title="{{ entry.hours|floatformat:0 }} hours of data{% if not entry.scorable %}, too few windows to score{% endif %}">
+            {{ entry.day|date:"D j M" }}{% if not entry.complete %}<span class="chip-note"> partial</span>{% endif %}</a></li>
         {% endfor %}
-      </select>
-      <button class="btn" type="submit">Score this day</button>
-    </form>
+      </ul>
+      <form method="get" class="inline-form day-select">
+        <label for="date" class="muted small">Other day</label>
+        <select id="date" name="date">
+          {% for entry in days %}
+            <option value="{{ entry.day|date:'Y-m-d' }}" {% if entry.day == chosen %}selected{% endif %}>
+              {{ entry.day|date:"Y-m-d" }}{% if not entry.complete %} (partial){% endif %}{% if not entry.scorable %} (too few windows){% endif %}
+            </option>
+          {% endfor %}
+        </select>
+        <button class="btn secondary" type="submit">Show</button>
+      </form>
+    </nav>
 
-    <section class="arousal" aria-labelledby="arousal-heading">
-      <h2 id="arousal-heading">{{ chosen|date:"Y-m-d" }}</h2>
+    <section class="day-result" aria-labelledby="day-heading">
+      <h2 id="day-heading">{{ chosen|date:"l j F Y" }}</h2>
 
       {% if not assessment.available %}
 
-        <div class="insight inconclusive">
-          <div class="insight-head"><span class="insight-title">No assessment available</span></div>
-          <p class="insight-detail">{{ assessment.reason }}</p>
-          <p class="insight-footnote">
-            <a href="{% url 'people:arousal_methodology' person.slug %}">How this works, and what it cannot tell you</a>
-          </p>
-        </div>
+        <p class="empty-msg"><strong>No assessment available.</strong> {{ assessment.reason }}</p>
+        <p class="small"><a href="{% url 'people:model' person.slug %}">The models, and what they cannot tell you</a></p>
 
       {% else %}
 
-        <div class="insight dir-neutral">
-          <div class="insight-head">
-            {# Plain-language label. The raw class names would claim far more #}
-            {# than wrist heart rate can support.                            #}
-            <span class="insight-title">{{ assessment.headline }}</span>
-            <span class="insight-value sig sig-no">{{ assessment.confidence }}</span>
+        {% include "people/_tiles.html" %}
+        <p class="tile-caveat muted small" role="note">{{ caveat_line }} The full caveat is under Details.</p>
+
+        <figure class="timeline" aria-label="The day as a timeline">
+          {% if timeline.sessions %}
+            <div class="tl-row">
+              <div class="tl-label"></div>
+              <div class="tl-bands" data-tl-bands aria-hidden="true">{% for s in timeline.sessions %}<span class="tl-band-label" style="left: {{ s.left }}%; width: {{ s.pct }}%" title="{{ s.title }}" data-full="{{ s.label }}" data-code="{{ s.code }}">{{ s.label }}</span>{% endfor %}</div>
+            </div>
+          {% endif %}
+          <div class="tl-row tl-hr-row">
+            <svg class="tl-yaxis" viewBox="0 0 60 140" preserveAspectRatio="xMaxYMin meet" role="img" aria-label="Heart rate in beats per minute">
+              <text class="tl-ytitle" x="0" y="10">Heart rate</text>
+              {% for r in timeline.references %}{% if r.px >= 20 %}<text class="tl-ytick" x="56" y="{{ r.px }}" dy="3.5">{{ r.bpm }}</text>{% endif %}{% endfor %}
+              <text class="tl-ytick" x="56" y="138">bpm</text>
+            </svg>
+            <svg class="tl-plot tl-hr" viewBox="0 0 {{ timeline.width }} {{ timeline.height }}" preserveAspectRatio="none"
+                 role="img" aria-label="Heart rate, per-minute average, over the hours with data">
+              {% for s in timeline.sessions %}<rect class="tl-session tl-session-{{ s.shade }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="{{ timeline.height }}"><title>{{ s.title }}</title></rect>{% endfor %}
+              {% for r in timeline.references %}<line class="tl-ref" x1="0" x2="{{ timeline.width }}" y1="{{ r.y }}" y2="{{ r.y }}" vector-effect="non-scaling-stroke"/>{% endfor %}
+              <path class="tl-line" d="{{ timeline.path }}" vector-effect="non-scaling-stroke"/>
+            </svg>
           </div>
-
-          <p class="insight-detail">{{ assessment.explanation }}</p>
-
-          {# The caveat and the notes are rendered here, in the same block as #}
-          {# the headline, precisely so they cannot come apart from it.       #}
-          <p class="insight-detail muted">{{ assessment.caveat }}</p>
-          {% for note in assessment.notes %}
-            <p class="notice"><strong>{{ note }}</strong></p>
+          {% for row in timeline.rows %}
+            <div class="tl-row">
+              <div class="tl-label">{{ row.name }}</div>
+              <svg class="tl-plot tl-flags" viewBox="0 0 {{ timeline.width }} 10" preserveAspectRatio="none"
+                   role="img" aria-label="When {{ row.name }} flagged stress">
+                {% for s in timeline.sessions %}<rect class="tl-session tl-session-{{ s.shade }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="10"/>{% endfor %}
+                <rect class="tl-track" x="0" y="4.5" width="{{ timeline.width }}" height="1"/>
+                {% for x, w in row.bars %}<rect class="tl-flag" x="{{ x }}" y="0" width="{{ w }}" height="10"/>{% endfor %}
+              </svg>
+            </div>
           {% endfor %}
+          <div class="tl-row">
+            <div class="tl-label"></div>
+            <div class="tl-axis">{% for t in timeline.ticks %}<span>{{ t }}</span>{% endfor %}</div>
+          </div>
+          <figcaption class="muted small">
+            The line is the heart rate over the hours with data. Each row below it is marked where that
+            model called the heart rate stress-like{% if timeline.sessions %}; shaded bands are your
+            labelled sessions, lighter for rest and recovery, darker for stress{% endif %}.
+          </figcaption>
+        </figure>
 
-          <p class="insight-meta">
-            <span class="muted">{{ assessment.n_windows }} windows on {{ assessment.day }}</span>
-            <span class="muted derived">mean {{ assessment.mean_bpm|floatformat:0 }} bpm</span>
-          </p>
-
-          <p class="insight-footnote">
-            <a href="{% url 'people:arousal_methodology' person.slug %}">How this works, and what it cannot tell you</a>
-          </p>
-        </div>
-
-        <h3>What measured this day</h3>
-        <dl class="person-facts">
-          <div><dt class="label">Person</dt><dd>{{ person.display_name }}</dd></div>
-          <div><dt class="label">Device</dt><dd>{{ person.device_label }}</dd></div>
-          <div><dt class="label">Device name(s) in the files</dt>
-            <dd>{% for name in assessment.device_names %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
-          <div><dt class="label">Readings</dt><dd class="num">{{ assessment.n_readings|floatformat:"0g" }}</dd></div>
-          <div><dt class="label">First / last reading ({{ person.timezone }})</dt>
-            <dd class="num">{{ assessment.coverage.first|timezone:person.timezone|time:"H:i:s" }} / {{ assessment.coverage.last|timezone:person.timezone|time:"H:i:s" }}</dd></div>
-          <div><dt class="label">Hours with data</dt>
-            <dd class="num derived">{{ assessment.coverage.hours|floatformat:1 }} h{% if assessment.coverage.partial %} (partial: under {{ complete_hours }} h){% endif %}</dd></div>
-          <div><dt class="label">Spacing between readings</dt>
-            <dd class="num derived">median {{ spacing.median|floatformat:1 }} s
-              (p05 {{ spacing.p05|floatformat:1 }}, p95 {{ spacing.p95|floatformat:1 }}),
-              gaps over 5 min: {{ spacing.gaps_over_5min }}</dd></div>
-          <div><dt class="label">Readings per {{ window_seconds }} s window</dt>
-            <dd class="num derived">{{ assessment.median_values_per_window|floatformat:0 }} (median)</dd></div>
-        </dl>
-        <p class="muted small">
-          Resolution mismatch: the training data (WESAD) has one heart-rate value per
-          heartbeat, about {{ assessment.wesad_values_per_window|floatformat:0 }} per
-          {{ window_seconds }} s window (implied by its mean heart rate, not measured here).
-          This device gives {{ assessment.median_values_per_window|floatformat:0 }} per window,
-          each already smoothed by the device. The same feature names describe different
-          measurements.
-        </p>
-
-        <h3>Windows by condition</h3>
-        <p class="muted small">
-          Share of this day's windows the model labelled like each laboratory condition.
-          Read with the notes above: where they say the shares are not interpretable,
-          they are not.
-        </p>
-        <table class="ood">
-          <thead><tr><th>Labelled like the</th><th class="num">All windows</th>
-              <th class="num">Waking hours (08-23)</th></tr></thead>
+        <table class="day-models">
+          <thead><tr><th>Model</th><th class="num">Share flagged as stress</th></tr></thead>
           <tbody>
-            {% for name, all_share, waking_share in share_rows %}
-              <tr><td>{{ name }}</td>
-                  <td class="num derived">{{ all_share|floatformat:3 }}</td>
-                  <td class="num derived">{{ waking_share|floatformat:3 }}</td></tr>
+            {% for name, share in model_rows %}
+              <tr><td>{{ name }}</td><td class="num derived">{{ share }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
 
-        <h3>How far outside the training data this day sits</h3>
-        <p class="muted small">
-          The model is an RBF-kernel SVM, which judges by distance in feature space.
-          Readings outside the range it was fitted on do not degrade gracefully; they
-          land wherever happens to be nearest. For each feature: the share of this day's
-          windows outside the range seen in training, and how far the day's middle sits
-          from the training average in training standard deviations.
-        </p>
-        <table class="ood">
-          <thead><tr><th>Feature</th><th class="num">Outside training range</th>
-              <th class="num">Median shift</th></tr></thead>
-          <tbody>
-            {% for row in assessment.ood_rows %}
-              <tr><td><code>{{ row.feature }}</code></td>
-                  <td class="num derived">{{ row.share_outside|floatformat:3 }}</td>
-                  <td class="num derived">{{ row.median_shift|floatformat:2 }} sd</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        <details class="pending day-details">
+          <summary>Details</summary>
+
+          <h3>Caveat</h3>
+          <ul>
+            <li>{{ assessment.caveat }}</li>
+            {% for note in assessment.notes %}<li><strong>{{ note }}</strong></li>{% endfor %}
+            <li>Confidence: {{ assessment.confidence }}. {{ scored_only }}</li>
+          </ul>
+
+          <h3>Share of windows each model calls stress-like</h3>
+          <table class="ood" aria-label="Share of windows each model calls stress-like">
+            <thead><tr><th>Model (frozen on WESAD)</th><th class="num">All windows</th>
+                <th class="num">Waking hours (08-23)</th></tr></thead>
+            <tbody>
+              {% for title, all_share, waking_share in share_rows %}
+                <tr><td>{{ title }}</td>
+                    <td class="num derived">{% if all_share is not None %}{{ all_share|floatformat:3 }}{% else %}-{% endif %}</td>
+                    <td class="num derived">{% if waking_share is not None %}{{ waking_share|floatformat:3 }}{% else %}-{% endif %}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <p class="muted small">{{ assessment.n_windows }} windows; mean {{ assessment.mean_bpm|floatformat:0 }} bpm.</p>
+
+          <h3>How far outside the training data this day sits</h3>
+          <ul class="muted small">
+            <li>The models judge by where a window sits in feature space, as learned on WESAD.
+              Readings outside the range they were fitted on do not degrade gracefully; they
+              land wherever happens to be nearest.</li>
+            <li>For each feature: the share of this day's windows outside the range seen in
+              training (the R2 table in the model card), and how far the day's middle sits from
+              the training average in training standard deviations.</li>
+            <li>At {% widthratio ood_flag 1 100 %}% or more on any feature the day is flagged and
+              its shares are not interpretable.</li>
+          </ul>
+          <table class="ood">
+            <thead><tr><th>Feature</th><th class="num">Outside training range</th>
+                <th class="num">Median shift</th></tr></thead>
+            <tbody>
+              {% for row in assessment.ood_rows %}
+                <tr><td><code>{{ row.feature }}</code></td>
+                    <td class="num derived">{{ row.share_outside|floatformat:3 }}</td>
+                    <td class="num derived">{{ row.median_shift|floatformat:2 }} sd</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+
+          <h3>What measured this day</h3>
+          <dl class="person-facts">
+            <div><dt class="label">Person</dt><dd>{{ person.display_name }}</dd></div>
+            <div><dt class="label">Device</dt><dd>{{ person.device_label }}</dd></div>
+            <div><dt class="label">Device name(s) in the files</dt>
+              <dd>{% for name in assessment.device_names %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
+            <div><dt class="label">Readings</dt><dd class="num">{{ assessment.n_readings|floatformat:"0g" }}</dd></div>
+            <div><dt class="label">First / last reading ({{ person.timezone }})</dt>
+              <dd class="num">{{ assessment.coverage.first|timezone:person.timezone|time:"H:i:s" }} / {{ assessment.coverage.last|timezone:person.timezone|time:"H:i:s" }}</dd></div>
+            <div><dt class="label">Hours with data</dt>
+              <dd class="num derived">{{ assessment.coverage.hours|floatformat:1 }} h{% if assessment.coverage.partial %} (partial: under {{ complete_hours }} h){% endif %}</dd></div>
+            <div><dt class="label">Spacing between readings</dt>
+              <dd class="num derived">median {{ spacing.median|floatformat:1 }} s
+                (p05 {{ spacing.p05|floatformat:1 }}, p95 {{ spacing.p95|floatformat:1 }}),
+                gaps over 5 min: {{ spacing.gaps_over_5min }}</dd></div>
+            <div><dt class="label">Readings per {{ window_seconds }} s window</dt>
+              <dd class="num derived">{{ assessment.median_values_per_window|floatformat:0 }} (median)</dd></div>
+          </dl>
+          <p class="muted small">Resolution:</p>
+          <ul class="muted small">
+            <li>The models were trained on WESAD heart rate averaged into 3 s bins, at most
+              {{ assessment.wesad_values_per_window|floatformat:0 }} values per {{ window_seconds }} s
+              window, with the slope in bpm per second.</li>
+            <li>This device gives {{ assessment.median_values_per_window|floatformat:0 }} per window,
+              each already smoothed by the device; the slope here is also fitted per second against
+              the reading times.</li>
+            <li>The smoothing still differs, so the same feature names do not describe identical
+              measurements.</li>
+          </ul>
+
+          <h3>How a day is scored</h3>
+          <ul class="muted small">
+            <li>A day can be scored when it holds at least <strong>{{ min_windows }}</strong>
+              windows ({{ window_seconds }} s, stepping {{ step_seconds }} s) with at least
+              {{ min_samples }} readings each.</li>
+            <li>Days are local days in {{ person.timezone }}.</li>
+            <li>A day is <strong>complete</strong> when at least <strong>{{ complete_hours }}</strong>
+              hours hold readings (minutes with at least one reading, divided by 60); shorter days
+              are marked partial.</li>
+            <li>The default is the most recent complete day that qualifies.</li>
+            <li>Minutes in the summary count each flagged window as {{ step_seconds }} s, because
+              windows start every {{ step_seconds }} s.</li>
+          </ul>
+          <p class="small"><a href="{% url 'people:model' person.slug %}">The models, and what they cannot tell you</a></p>
+        </details>
 
       {% endif %}
     </section>
 
-    <h2>Days</h2>
-    <table>
-      <thead><tr><th>Local day</th><th class="num">Readings</th>
-          <th class="num">Hours with data</th>
-          <th class="num">Scorable windows</th><th>Can be scored</th><th></th></tr></thead>
-      <tbody>
-        {% for entry in days %}
-          <tr>
-            <td>{{ entry.day|date:"Y-m-d" }}{% if not entry.complete %} (partial){% endif %}</td>
-            <td class="num">{{ entry.readings|floatformat:"0g" }}</td>
-            <td class="num derived">{{ entry.hours|floatformat:1 }}</td>
-            <td class="num derived">{{ entry.windows|floatformat:"0g" }}</td>
-            <td>{% if entry.scorable %}yes{% else %}no (fewer than {{ min_windows }}){% endif %}</td>
-            <td><a href="?date={{ entry.day|date:'Y-m-d' }}">Score</a></td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <details class="pending day-list">
+      <summary>All days with data</summary>
+      <table>
+        <thead><tr><th>Local day</th><th class="num">Readings</th>
+            <th class="num">Hours with data</th>
+            <th class="num">Scorable windows</th><th>Can be scored</th><th></th></tr></thead>
+        <tbody>
+          {% for entry in days %}
+            <tr>
+              <td>{{ entry.day|date:"Y-m-d" }}{% if not entry.complete %} (partial){% endif %}</td>
+              <td class="num">{{ entry.readings|floatformat:"0g" }}</td>
+              <td class="num derived">{{ entry.hours|floatformat:1 }}</td>
+              <td class="num derived">{{ entry.windows|floatformat:"0g" }}</td>
+              <td>{% if entry.scorable %}yes{% else %}no (fewer than {{ min_windows }}){% endif %}</td>
+              <td><a href="?date={{ entry.day|date:'Y-m-d' }}">Show</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'timeline-labels.js' %}"></script>
 {% endblock %}
